@@ -59,7 +59,7 @@ jobs:
               set sftp:auto-confirm yes;
               set ssl:verify-certificate no;
               set ftp:ssl-allow no;
-              mirror -R --delete --verbose \
+              mirror -R --delete --parallel=3 --verbose \
                 --exclude-glob .git* \
                 --exclude-glob .github \
                 --exclude-glob .env \

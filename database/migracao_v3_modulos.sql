@@ -92,16 +92,23 @@ CREATE TABLE IF NOT EXISTS `mkt_projetos` (
     `cliente_id` INT NOT NULL,
     `responsavel_id` INT NULL,
     `titulo` VARCHAR(180) NOT NULL,
+    `objetivos` TEXT NULL,
     `escopo` TEXT NOT NULL,
     `entregaveis` TEXT NOT NULL,
     `cronograma` TEXT NULL,
+    `condicoes_comerciais` TEXT NULL,
+    `prazo_contrato_meses` INT UNSIGNED NULL DEFAULT 3,
     `tipo_cobranca` ENUM('mensal', 'unico') NOT NULL DEFAULT 'mensal',
     `valor` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+    `valor_setup` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+    `valor_devsolutio` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+    `valor_plataformas` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
     `dia_vencimento` TINYINT UNSIGNED NULL DEFAULT 10,
     `data_inicio` DATE NULL,
     `data_previsao_fim` DATE NULL,
     `status` ENUM('proposta', 'ajuste_solicitado', 'aprovado', 'em_andamento', 'concluido', 'cancelado') NOT NULL DEFAULT 'proposta',
     `token_aprovacao` VARCHAR(128) NOT NULL,
+    `autorizado_por_nome` VARCHAR(150) NULL,
     `aprovado_em` DATETIME NULL,
     `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -110,6 +117,37 @@ CREATE TABLE IF NOT EXISTS `mkt_projetos` (
     INDEX `idx_mkt_projetos_status` (`status`),
     CONSTRAINT `fk_mkt_projetos_cliente` FOREIGN KEY (`cliente_id`) REFERENCES `users`(`id`) ON DELETE CASCADE,
     CONSTRAINT `fk_mkt_projetos_responsavel` FOREIGN KEY (`responsavel_id`) REFERENCES `users`(`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Colunas adicionais em mkt_projetos (idempotente para bancos já migrados anteriormente)
+SET @s := (SELECT IF(COUNT(*) = 0, 'ALTER TABLE `mkt_projetos` ADD COLUMN `objetivos` TEXT NULL AFTER `titulo`', 'DO 0') FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mkt_projetos' AND COLUMN_NAME = 'objetivos');
+PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+SET @s := (SELECT IF(COUNT(*) = 0, 'ALTER TABLE `mkt_projetos` ADD COLUMN `condicoes_comerciais` TEXT NULL AFTER `cronograma`', 'DO 0') FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mkt_projetos' AND COLUMN_NAME = 'condicoes_comerciais');
+PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+SET @s := (SELECT IF(COUNT(*) = 0, 'ALTER TABLE `mkt_projetos` ADD COLUMN `prazo_contrato_meses` INT UNSIGNED NULL DEFAULT 3 AFTER `condicoes_comerciais`', 'DO 0') FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mkt_projetos' AND COLUMN_NAME = 'prazo_contrato_meses');
+PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+SET @s := (SELECT IF(COUNT(*) = 0, 'ALTER TABLE `mkt_projetos` ADD COLUMN `valor_setup` DECIMAL(10, 2) NOT NULL DEFAULT 0.00 AFTER `valor`', 'DO 0') FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mkt_projetos' AND COLUMN_NAME = 'valor_setup');
+PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+SET @s := (SELECT IF(COUNT(*) = 0, 'ALTER TABLE `mkt_projetos` ADD COLUMN `valor_devsolutio` DECIMAL(10, 2) NOT NULL DEFAULT 0.00 AFTER `valor_setup`', 'DO 0') FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mkt_projetos' AND COLUMN_NAME = 'valor_devsolutio');
+PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+SET @s := (SELECT IF(COUNT(*) = 0, 'ALTER TABLE `mkt_projetos` ADD COLUMN `valor_plataformas` DECIMAL(10, 2) NOT NULL DEFAULT 0.00 AFTER `valor_devsolutio`', 'DO 0') FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mkt_projetos' AND COLUMN_NAME = 'valor_plataformas');
+PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+SET @s := (SELECT IF(COUNT(*) = 0, 'ALTER TABLE `mkt_projetos` ADD COLUMN `autorizado_por_nome` VARCHAR(150) NULL AFTER `token_aprovacao`', 'DO 0') FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mkt_projetos' AND COLUMN_NAME = 'autorizado_por_nome');
+PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+UPDATE `mkt_projetos` SET `valor_devsolutio` = `valor` WHERE `valor_devsolutio` = 0 AND `valor` > 0;
+
+CREATE TABLE IF NOT EXISTS `mkt_plataformas` (
+    `id` INT AUTO_INCREMENT PRIMARY KEY,
+    `projeto_id` INT NOT NULL,
+    `plataforma` VARCHAR(120) NOT NULL,
+    `tipo_cobranca` ENUM('mensal', 'unico') NOT NULL DEFAULT 'mensal',
+    `valor` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+    `forma_pagamento` VARCHAR(120) NULL,
+    `observacao` VARCHAR(255) NULL,
+    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX `idx_mkt_plataformas_projeto` (`projeto_id`),
+    CONSTRAINT `fk_mkt_plataformas_projeto` FOREIGN KEY (`projeto_id`) REFERENCES `mkt_projetos`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `mkt_etapas` (
@@ -164,6 +202,7 @@ CREATE TABLE IF NOT EXISTS `mkt_aprovacoes_log` (
     `id` INT AUTO_INCREMENT PRIMARY KEY,
     `projeto_id` INT NOT NULL,
     `acao` ENUM('aprovado', 'ajuste_solicitado') NOT NULL,
+    `autorizador_nome` VARCHAR(150) NULL,
     `observacao` TEXT NULL,
     `ip_address` VARCHAR(45) NOT NULL,
     `user_agent` VARCHAR(500) NOT NULL,
@@ -172,6 +211,9 @@ CREATE TABLE IF NOT EXISTS `mkt_aprovacoes_log` (
     INDEX `idx_mkt_aprovacoes_projeto` (`projeto_id`, `created_at`),
     CONSTRAINT `fk_mkt_aprovacoes_projeto` FOREIGN KEY (`projeto_id`) REFERENCES `mkt_projetos`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+SET @s := (SELECT IF(COUNT(*) = 0, 'ALTER TABLE `mkt_aprovacoes_log` ADD COLUMN `autorizador_nome` VARCHAR(150) NULL AFTER `acao`', 'DO 0') FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mkt_aprovacoes_log' AND COLUMN_NAME = 'autorizador_nome');
+PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
 -- ---------------------------------------------------------------------
 -- [3] MÓDULO 2: ASSISTÊNCIA TÉCNICA - OS (/modules/assistencia-tecnica)
