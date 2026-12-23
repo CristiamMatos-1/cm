@@ -42,12 +42,16 @@ jobs:
           SFTP_PASSWORD: ${{ secrets.SFTP_PASSWORD }}
           DEPLOY_PROTOCOL: ${{ secrets.DEPLOY_PROTOCOL }}
           DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
-          SFTP_REMOTE_DIR: ${{ secrets.SFTP_REMOTE_DIR || '/home2/coninfom/public_html/cm' }}
+          SFTP_REMOTE_DIR: ${{ secrets.SFTP_REMOTE_DIR }}
           REPO_HTTPS_URL: "https://github.com/${{ github.repository }}.git"
         run: |
           if [ -z "$SFTP_HOST" ] || [ -z "$SFTP_USERNAME" ] || [ -z "$SFTP_PASSWORD" ]; then
             echo "Secrets obrigatórios ausentes: SFTP_HOST, SFTP_USERNAME e SFTP_PASSWORD."
             exit 1
+          fi
+
+          if [ -z "$SFTP_REMOTE_DIR" ]; then
+            SFTP_REMOTE_DIR="/home2/${SFTP_USERNAME}/public_html/cm"
           fi
 
           printf '[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[remote "origin"]\n\turl = %s\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch "main"]\n\tremote = origin\n\tmerge = refs/heads/main\n[branch "novoup"]\n\tremote = origin\n\tmerge = refs/heads/novoup\n' "$REPO_HTTPS_URL" > /tmp/cpanel_clean_git_config
