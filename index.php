@@ -123,6 +123,11 @@ try {
     dispatchController($controllerClass, $actionName, $params);
 } catch (Throwable $e) {
     error_log('Erro não tratado: ' . $e->getMessage() . ' em ' . $e->getFile() . ':' . $e->getLine());
-    $message = APP_DEBUG ? $e->getMessage() : 'Ocorreu um erro inesperado. Tente novamente em instantes.';
+    $rawMsg = $e->getMessage();
+    if (strpos($rawMsg, '[CONFIG_DB_MISSING]') === 0) {
+        $message = trim(substr($rawMsg, strlen('[CONFIG_DB_MISSING]')));
+    } else {
+        $message = APP_DEBUG ? $rawMsg : 'Ocorreu um erro inesperado. Tente novamente em instantes.';
+    }
     renderHttpError(500, $message);
 }

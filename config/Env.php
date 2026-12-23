@@ -20,14 +20,30 @@ final class Env
         }
 
         self::$rootPath = rtrim($rootPath, '/\\');
-        $envFile = self::$rootPath . '/.env';
+        $candidates = [
+            self::$rootPath . '/.env',
+            dirname(self::$rootPath) . '/.env',
+        ];
+        $envFile = null;
+        foreach ($candidates as $candidate) {
+            if (is_file($candidate) && is_readable($candidate)) {
+                $envFile = $candidate;
+                break;
+            }
+        }
 
-        if (is_file($envFile) && is_readable($envFile)) {
+        if ($envFile !== null) {
+            $envDir = dirname($envFile);
             if (class_exists(\Dotenv\Dotenv::class)) {
-                $dotenv = \Dotenv\Dotenv::createImmutable(self::$rootPath);
-                $parsed = $dotenv->safeLoad();
-                foreach ($parsed as $key => $value) {
-                    self::$values[$key] = $value;
+                try {
+                    $dotenv = \Dotenv\Dotenv::createImmutable($envDir);
+                    $parsed = $dotenv->safeLoad();
+                    foreach ($parsed as $key => $value) {
+                        self::$values[$key] = $value;
+                    }
+                } catch (\Throwable $e) {
+                    error_log('[Env] Fallback para parser nativo (.env): ' . $e->getMessage());
+                    self::parseNative($envFile);
                 }
             } else {
                 self::parseNative($envFile);

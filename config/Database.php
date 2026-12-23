@@ -21,14 +21,17 @@ final class Database
             return self::$instance;
         }
 
-        $host = Env::get('DB_HOST', 'localhost');
-        $port = Env::get('DB_PORT', '3306');
-        $dbName = Env::get('DB_NAME', '');
-        $user = Env::get('DB_USER', '');
-        $pass = Env::get('DB_PASSWORD', '');
+        $host = Env::get('DB_HOST', 'localhost') ?: 'localhost';
+        $port = Env::get('DB_PORT', '3306') ?: '3306';
+        $dbName = Env::get('DB_NAME', '') ?: (Env::get('DB_DATABASE', '') ?: '');
+        $user = Env::get('DB_USER', '') ?: (Env::get('DB_USERNAME', '') ?: '');
+        $pass = Env::get('DB_PASSWORD', null);
+        if ($pass === null || $pass === '') {
+            $pass = Env::get('DB_PASS', '') ?? '';
+        }
 
         if ($dbName === '' || $user === '') {
-            throw new RuntimeException('Credenciais de banco de dados não configuradas no arquivo .env (DB_NAME / DB_USER).');
+            throw new RuntimeException('[CONFIG_DB_MISSING] Crie o arquivo .env em /cm/.env com DB_HOST, DB_NAME, DB_USER e DB_PASSWORD (use .env.example como modelo).');
         }
 
         $dsn = sprintf('mysql:host=%s;port=%s;dbname=%s;charset=utf8mb4', $host, $port, $dbName);
