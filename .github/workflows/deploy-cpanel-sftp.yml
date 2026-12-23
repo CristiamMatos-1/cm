@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - novoup
 
 concurrency:
   group: deploy-cpanel
@@ -39,7 +40,7 @@ jobs:
           SFTP_PASSWORD: ${{ secrets.SFTP_PASSWORD }}
           DEPLOY_PROTOCOL: ${{ secrets.DEPLOY_PROTOCOL }}
           DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
-          SFTP_REMOTE_DIR: /home2/coninfom/public_html/cm
+          SFTP_REMOTE_DIR: ${{ secrets.SFTP_REMOTE_DIR || '/home2/coninfom/public_html/cm' }}
         run: |
           if [ -z "$SFTP_HOST" ] || [ -z "$SFTP_USERNAME" ] || [ -z "$SFTP_PASSWORD" ]; then
             echo "Secrets obrigatórios ausentes: SFTP_HOST, SFTP_USERNAME e SFTP_PASSWORD."
@@ -49,27 +50,30 @@ jobs:
           deploy_with_protocol() {
             protocol="$1"
             port="$2"
-            echo "Tentando deploy com ${protocol}://${SFTP_HOST}:${port}"
+            echo "Tentando deploy completo com ${protocol}://${SFTP_HOST}:${port} -> ${SFTP_REMOTE_DIR}"
 
             lftp -u "$SFTP_USERNAME","$SFTP_PASSWORD" "${protocol}://$SFTP_HOST:$port" -e "
               set cmd:fail-exit yes;
-              set net:timeout 20;
-              set net:max-retries 1;
+              set net:timeout 25;
+              set net:max-retries 2;
               set net:reconnect-interval-base 5;
               set sftp:auto-confirm yes;
               set ssl:verify-certificate no;
               set ftp:ssl-allow no;
+              set ftp:list-options -a;
+              set mirror:overwrite true;
               mirror -R --delete --parallel=3 --verbose \
-                --exclude-glob .git* \
-                --exclude-glob .github \
-                --exclude-glob .env \
-                --exclude-glob '.env.*' \
-                --exclude-glob error_log \
-                --exclude-glob '*.zip' \
-                --exclude uploads/* \
-                --exclude storage/certs/* \
-                --exclude storage/logs/* \
-                --exclude storage/uploads/* \
+                --exclude ^\.git/ \
+                --exclude ^\.github/ \
+                --exclude ^\.gitignore$ \
+                --exclude ^\.env$ \
+                --exclude ^\.env\. \
+                --exclude ^error_log$ \
+                --exclude \.zip$ \
+                --exclude ^uploads/ \
+                --exclude ^storage/certs/ \
+                --exclude ^storage/logs/ \
+                --exclude ^storage/uploads/ \
                 . '$SFTP_REMOTE_DIR';
               bye
             "
