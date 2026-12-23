@@ -11,9 +11,10 @@ use PDO;
  */
 final class AuthMiddleware
 {
-    public const ROLE_ADMIN   = 'admin';
-    public const ROLE_TECNICO = 'tecnico';
-    public const ROLE_CLIENTE = 'cliente';
+    public const ROLE_ADMIN      = 'admin';
+    public const ROLE_ENGENHEIRO = 'engenheiro';
+    public const ROLE_TECNICO    = 'tecnico';
+    public const ROLE_CLIENTE    = 'cliente';
 
     private static ?array $cachedPerms = null;
     private static ?int $cachedUserId = null;
@@ -38,9 +39,19 @@ final class AuthMiddleware
         return self::role() === self::ROLE_ADMIN;
     }
 
+    public static function isEngenheiro(): bool
+    {
+        return self::role() === self::ROLE_ENGENHEIRO || self::hasPermission('acesso_interno_cliente');
+    }
+
     public static function isTecnico(): bool
     {
         return self::role() === self::ROLE_TECNICO;
+    }
+
+    public static function isStaff(): bool
+    {
+        return in_array(self::role(), [self::ROLE_ADMIN, self::ROLE_ENGENHEIRO, self::ROLE_TECNICO], true);
     }
 
     public static function isCliente(): bool
@@ -49,7 +60,15 @@ final class AuthMiddleware
     }
 
     /**
-     * Retorna as permissões granulares do técnico logado (cache em memória por requisição).
+     * Somente Administrador e Engenheiro têm acesso às anotações internas do Cliente.
+     */
+    public static function canAccessClientInternalNotes(): bool
+    {
+        return self::isAdmin() || self::isEngenheiro();
+    }
+
+    /**
+     * Retorna as permissões granulares do funcionário logado (cache em memória por requisição).
      */
     public static function permissions(): array
     {
@@ -60,7 +79,7 @@ final class AuthMiddleware
         if (self::isAdmin()) {
             return ['*'];
         }
-        if (!self::isTecnico()) {
+        if (!in_array(self::role(), [self::ROLE_TECNICO, self::ROLE_ENGENHEIRO], true)) {
             return [];
         }
         if (self::$cachedPerms !== null && self::$cachedUserId === $uid) {
@@ -117,13 +136,19 @@ final class AuthMiddleware
 
     /**
      * Exige que o usuário pertença a um dos perfis permitidos.
+     * Perfis de engenheiro herdam automaticamente rotas técnicas quando ROLE_TECNICO é permitido.
      */
     public static function requireRoles(array $allowedRoles, ?string $requiredTechPermission = null): void
     {
         self::requireAuth();
 
         $role = self::role();
-        if (!in_array($role, $allowedRoles, true)) {
+        $effectiveAllowed = $allowedRoles;
+        if (in_array(self::ROLE_TECNICO, $allowedRoles, true) && !in_array(self::ROLE_ENGENHEIRO, $effectiveAllowed, true)) {
+            $effectiveAllowed[] = self::ROLE_ENGENHEIRO;
+        }
+
+        if (!in_array($role, $effectiveAllowed, true)) {
             self::deny(403, 'Você não tem permissão para acessar este recurso.', self::homeForRole($role));
         }
 
@@ -148,6 +173,7 @@ final class AuthMiddleware
         switch ($role) {
             case self::ROLE_ADMIN:
                 return '/admin';
+            case self::ROLE_ENGENHEIRO:
             case self::ROLE_TECNICO:
                 return '/tech';
             case self::ROLE_CLIENTE:

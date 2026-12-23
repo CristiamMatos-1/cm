@@ -16,12 +16,12 @@
 <div class="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-6">
     <div class="flex items-center justify-between gap-2 mb-2">
         <h3 class="text-sm font-bold text-blue-900 flex items-center gap-2">
-            <i class="fas fa-info-circle text-blue-600"></i>
-            Informações do Seu Perfil (DevSolutio)
+            <i class="fas fa-key text-blue-600"></i>
+            Informações, Senhas e Controles de Acesso (DevSolutio)
         </h3>
         <a href="<?= BASE_URL ?>/client/perfil" class="text-xs font-medium text-blue-700 hover:underline">Abrir perfil</a>
     </div>
-    <div class="text-sm text-blue-950 bg-white/90 rounded p-3 border border-blue-100 leading-relaxed"><?= nl2br(\app\Helpers\Security::esc($informacoesCliente)) ?></div>
+    <div class="text-sm text-blue-950 bg-white/90 rounded p-3 border border-blue-100 leading-relaxed rich-content"><?= \app\Helpers\Security::renderRichHtml($informacoesCliente) ?></div>
 </div>
 <?php endif; ?>
 

@@ -57,18 +57,18 @@
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3">
         <div class="flex items-center gap-2 text-blue-900">
             <span class="w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center text-sm">
-                <i class="fas fa-info"></i>
+                <i class="fas fa-key"></i>
             </span>
             <div>
-                <h2 class="text-base font-bold leading-tight">Informações Importantes da DevSolutio para Você</h2>
-                <p class="text-xs text-blue-700">Dados e orientações personalizadas do seu perfil de atendimento</p>
+                <h2 class="text-base font-bold leading-tight">Informações, Senhas e Controles de Acesso (DevSolutio)</h2>
+                <p class="text-xs text-blue-700">Dados confidenciais e orientações do seu perfil de atendimento</p>
             </div>
         </div>
         <a href="<?= BASE_URL ?>/client/perfil" class="text-xs font-semibold text-blue-700 hover:text-blue-900 underline">
             Ver meu perfil completo
         </a>
     </div>
-    <div class="bg-white/90 border border-blue-100 rounded-md p-4 text-sm text-gray-700 leading-relaxed"><?= nl2br(\app\Helpers\Security::esc($informacoesCliente)) ?></div>
+    <div class="bg-white/90 border border-blue-100 rounded-md p-4 text-sm text-gray-700 leading-relaxed rich-content"><?= \app\Helpers\Security::renderRichHtml($informacoesCliente) ?></div>
 </div>
 <?php endif; ?>
 

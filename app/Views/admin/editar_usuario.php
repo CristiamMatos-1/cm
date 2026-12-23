@@ -42,7 +42,8 @@
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-1">Perfil de Acesso *</label>
                     <select name="perfil" required class="w-full px-3 py-2 border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-corpBlue-500 font-bold bg-gray-50">
-                        <option value="tecnico" <?= $usuario['perfil'] === 'tecnico' ? 'selected' : '' ?>>Técnico / Programador / Engenheiro</option>
+                        <option value="tecnico" <?= $usuario['perfil'] === 'tecnico' ? 'selected' : '' ?>>Técnico / Programador</option>
+                        <option value="engenheiro" <?= $usuario['perfil'] === 'engenheiro' ? 'selected' : '' ?>>Engenheiro (Acesso Técnico + Anotações Internas de Clientes)</option>
                         <option value="admin" <?= $usuario['perfil'] === 'admin' ? 'selected' : '' ?>>Administrador (Acesso Total)</option>
                     </select>
                 </div>
@@ -75,6 +76,11 @@
                     <label class="inline-flex items-center">
                         <input type="checkbox" name="permissoes[]" value="acesso_financeiro" <?= in_array('acesso_financeiro', $perms) ? 'checked' : '' ?> class="form-checkbox h-4 w-4 text-corpBlue-600">
                         <span class="ml-2 text-sm text-gray-800">Pode acessar e gerenciar a Área Contábil / Financeira</span>
+                    </label>
+                    <br>
+                    <label class="inline-flex items-center">
+                        <input type="checkbox" name="permissoes[]" value="acesso_interno_cliente" <?= in_array('acesso_interno_cliente', $perms) ? 'checked' : '' ?> class="form-checkbox h-4 w-4 text-amber-600">
+                        <span class="ml-2 text-sm text-gray-800">Engenheiro — Acesso às Anotações Internas dos Clientes</span>
                     </label>
                 </div>
             </div>

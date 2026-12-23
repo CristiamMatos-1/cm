@@ -96,28 +96,34 @@ class RelatorioPdfService
                 </table>
             </div>
 
+            " . (!empty($os['descricao_servico']) ? "
             <div class='section'>
-                <div class='section-title'>2. Defeito Relatado</div>
+                <div class='section-title'>2. Descrição do Serviço</div>
+                <div class='box'>" . Security::esc($os['descricao_servico']) . "</div>
+            </div>" : "") . "
+
+            <div class='section'>
+                <div class='section-title'>3. Defeito Apresentado pelo Cliente</div>
                 <div class='box'>" . Security::esc($os['defeito_relatado']) . "</div>
             </div>
 
             <div class='section'>
-                <div class='section-title'>3. Diagnóstico Técnico</div>
-                <div class='box'>" . Security::esc($os['diagnostico_final'] ?: ($os['laudo_inicial'] ?: 'Diagnóstico não registrado.')) . "</div>
+                <div class='section-title'>4. Laudo Técnico</div>
+                <div class='box'>" . Security::esc($os['diagnostico_final'] ?: ($os['laudo_inicial'] ?: 'Laudo técnico em elaboração.')) . "</div>
             </div>
 
             <div class='section'>
-                <div class='section-title'>4. Solução Aplicada e Peças Trocadas</div>
-                <div class='box'><strong>Solução Executada:</strong>\n" . Security::esc($os['solucao_aplicada'] ?: 'Serviço em finalização.') . "\n\n<strong>Peças Substituídas:</strong>\n" . Security::esc($os['pecas_trocadas'] ?: 'Nenhuma peça substituída.') . "</div>
+                <div class='section-title'>5. Serviço Executado e Hardware / Peças Utilizadas</div>
+                <div class='box'><strong>Serviço Executado:</strong>\n" . Security::esc($os['solucao_aplicada'] ?: 'Serviço em finalização.') . "\n\n<strong>Hardware / Peças Utilizadas:</strong>\n" . Security::esc($os['pecas_trocadas'] ?: 'Nenhuma peça / hardware utilizado.') . "</div>
             </div>
 
             <div class='section'>
-                <div class='section-title'>5. Resumo Financeiro da OS</div>
+                <div class='section-title'>6. Resumo Financeiro da OS (Mão de Obra e Peças)</div>
                 <table class='items'>
-                    <thead><tr><th>Tipo</th><th>Descrição</th><th style='text-align:center;'>Qtd</th><th style='text-align:right;'>Subtotal</th></tr></thead>
+                    <thead><tr><th>Tipo</th><th>Descrição do Serviço / Hardware</th><th style='text-align:center;'>Qtd</th><th style='text-align:right;'>Subtotal</th></tr></thead>
                     <tbody>{$rowsHtml}</tbody>
                 </table>
-                <div class='totals'>Peças: " . UI::money($os['valor_pecas']) . " &middot; Mão de Obra: " . UI::money($os['valor_mao_obra']) . " &middot; TOTAL: " . UI::money($os['valor_total']) . "</div>
+                <div class='totals'>Preço das Peças: " . UI::money($os['valor_pecas']) . " &middot; Preço da Mão de Obra: " . UI::money($os['valor_mao_obra']) . " &middot; TOTAL: " . UI::money($os['valor_total']) . "</div>
             </div>
 
             <div class='warranty'>

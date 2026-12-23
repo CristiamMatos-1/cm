@@ -34,20 +34,20 @@ $enderecoPartes = array_filter([
     <div class="bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 rounded-xl shadow-sm p-6">
         <div class="flex items-center gap-3 mb-4">
             <div class="w-10 h-10 rounded-full bg-blue-600 text-white flex items-center justify-center shadow-sm">
-                <i class="fas fa-bullhorn"></i>
+                <i class="fas fa-key"></i>
             </div>
             <div>
-                <h3 class="text-lg font-bold text-blue-950">Informações da DevSolutio para Você</h3>
-                <p class="text-xs text-blue-700">Orientações, acordos de atendimento, links úteis e avisos da equipe técnica e de marketing.</p>
+                <h3 class="text-lg font-bold text-blue-950">Informações, Senhas e Controles de Acesso</h3>
+                <p class="text-xs text-blue-700">Dados confidenciais compartilhados, credenciais de acesso, orientações e avisos da equipe DevSolutio.</p>
             </div>
         </div>
 
         <?php if ($informacoesCliente !== ''): ?>
-            <div class="bg-white border border-blue-100 rounded-lg p-5 text-sm text-gray-800 leading-relaxed shadow-sm"><?= nl2br(Security::esc($informacoesCliente)) ?></div>
+            <div class="bg-white border border-blue-100 rounded-lg p-5 text-sm text-gray-800 leading-relaxed shadow-sm rich-content"><?= Security::renderRichHtml($informacoesCliente) ?></div>
         <?php else: ?>
             <div class="bg-white/80 border border-dashed border-blue-200 rounded-lg p-5 text-sm text-gray-500 text-center">
                 <i class="fas fa-info-circle text-blue-400 mr-1"></i>
-                Nenhuma observação específica foi registrada pela DevSolutio no seu perfil até o momento.
+                Nenhuma informação ou controle de acesso foi registrado pela DevSolutio no seu perfil até o momento.
             </div>
         <?php endif; ?>
     </div>

@@ -228,6 +228,7 @@ class AuthController extends Controller {
             case 'admin':
                 $this->redirect('/admin');
                 break;
+            case 'engenheiro':
             case 'tecnico':
                 $this->redirect('/tech');
                 break;

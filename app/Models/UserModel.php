@@ -68,9 +68,9 @@ class UserModel extends Model {
             return false;
         }
     }
-    public function updateClient($id, $data) {
+    public function updateClient($id, $data, $updateInternalNotes = true) {
         try {
-            $stmt = $this->db->prepare("
+            $sql = "
                 UPDATE users SET 
                     nome = :nome, 
                     email = :email, 
@@ -83,10 +83,14 @@ class UserModel extends Model {
                     cidade = :cidade,
                     estado = :estado,
                     responsavel_nome = :responsavel_nome,
-                    observacoes_internas = :observacoes_internas,
                     informacoes_cliente = :informacoes_cliente
-                WHERE id = :id AND perfil = 'cliente'
-            ");
+            ";
+            if ($updateInternalNotes) {
+                $sql .= ", observacoes_internas = :observacoes_internas";
+            }
+            $sql .= " WHERE id = :id AND perfil = 'cliente'";
+
+            $stmt = $this->db->prepare($sql);
             
             $obsInternas = isset($data['observacoes_internas']) && $data['observacoes_internas'] !== ''
                 ? $data['observacoes_internas']
@@ -106,8 +110,10 @@ class UserModel extends Model {
             $stmt->bindParam(':cidade', $data['cidade']);
             $stmt->bindParam(':estado', $data['estado']);
             $stmt->bindParam(':responsavel_nome', $data['responsavel_nome']);
-            $stmt->bindValue(':observacoes_internas', $obsInternas, $obsInternas === null ? PDO::PARAM_NULL : PDO::PARAM_STR);
             $stmt->bindValue(':informacoes_cliente', $infoCliente, $infoCliente === null ? PDO::PARAM_NULL : PDO::PARAM_STR);
+            if ($updateInternalNotes) {
+                $stmt->bindValue(':observacoes_internas', $obsInternas, $obsInternas === null ? PDO::PARAM_NULL : PDO::PARAM_STR);
+            }
             $stmt->bindValue(':id', (int)$id, PDO::PARAM_INT);
             
             return $stmt->execute();

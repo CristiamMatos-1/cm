@@ -17,7 +17,7 @@ final class SchemaMigrator
 
     public static function ensureIfNeeded(): void
     {
-        if (self::$checkedInProcess || !empty($_SESSION['__schema_v3_2_ready'])) {
+        if (self::$checkedInProcess || !empty($_SESSION['__schema_v3_3_ready'])) {
             return;
         }
         self::$checkedInProcess = true;
@@ -26,7 +26,7 @@ final class SchemaMigrator
             $pdo = Database::connection();
             if (self::isAlreadyMigrated($pdo)) {
                 if (session_status() === PHP_SESSION_ACTIVE) {
-                    $_SESSION['__schema_v3_2_ready'] = true;
+                    $_SESSION['__schema_v3_3_ready'] = true;
                 }
                 return;
             }
@@ -34,7 +34,7 @@ final class SchemaMigrator
             self::migrate($pdo);
 
             if (session_status() === PHP_SESSION_ACTIVE) {
-                $_SESSION['__schema_v3_2_ready'] = true;
+                $_SESSION['__schema_v3_3_ready'] = true;
             }
         } catch (Throwable $e) {
             error_log('[SchemaMigrator] Aviso ao verificar/migrar schema v3: ' . $e->getMessage());
@@ -63,10 +63,13 @@ final class SchemaMigrator
             && self::columnExists($pdo, 'companies', 'email_contato')
             && self::columnExists($pdo, 'users', 'observacoes_internas')
             && self::columnExists($pdo, 'users', 'informacoes_cliente')
+            && self::columnTypeContains($pdo, 'users', 'perfil', 'engenheiro')
             && self::columnExists($pdo, 'mkt_projetos', 'valor_devsolutio')
             && self::columnExists($pdo, 'mkt_projetos', 'valor_plataformas')
             && self::columnExists($pdo, 'mkt_projetos', 'documento_projeto')
-            && self::columnExists($pdo, 'mkt_aprovacoes_log', 'autorizador_nome');
+            && self::columnExists($pdo, 'mkt_aprovacoes_log', 'autorizador_nome')
+            && self::columnExists($pdo, 'os_ordens', 'descricao_servico')
+            && self::columnExists($pdo, 'os_ordens', 'usou_pecas');
     }
 
     public static function migrate(?PDO $pdo = null): array
@@ -74,7 +77,7 @@ final class SchemaMigrator
         $pdo = $pdo ?? Database::connection();
         $applied = [];
 
-        // 1. Correções aditivas nas tabelas legadas e evolução de users / mkt_projetos / mkt_aprovacoes_log
+        // 1. Correções aditivas nas tabelas legadas e evolução de users / mkt_projetos / mkt_aprovacoes_log / os_ordens
         $alterChecks = [
             ['contracts', 'status', "ALTER TABLE `contracts` ADD COLUMN `status` ENUM('ativo', 'inativo', 'cancelado') NOT NULL DEFAULT 'ativo' AFTER `conteudo_sla`"],
             ['contracts', 'updated_at', "ALTER TABLE `contracts` ADD COLUMN `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"],
@@ -82,8 +85,8 @@ final class SchemaMigrator
             ['companies', 'email_contato', "ALTER TABLE `companies` ADD COLUMN `email_contato` VARCHAR(150) NULL"],
             ['companies', 'endereco_completo', "ALTER TABLE `companies` ADD COLUMN `endereco_completo` VARCHAR(255) NULL"],
             ['companies', 'updated_at', "ALTER TABLE `companies` ADD COLUMN `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"],
-            ['users', 'observacoes_internas', "ALTER TABLE `users` ADD COLUMN `observacoes_internas` TEXT NULL"],
-            ['users', 'informacoes_cliente', "ALTER TABLE `users` ADD COLUMN `informacoes_cliente` TEXT NULL"],
+            ['users', 'observacoes_internas', "ALTER TABLE `users` ADD COLUMN `observacoes_internas` LONGTEXT NULL"],
+            ['users', 'informacoes_cliente', "ALTER TABLE `users` ADD COLUMN `informacoes_cliente` LONGTEXT NULL"],
             ['mkt_projetos', 'objetivos', "ALTER TABLE `mkt_projetos` ADD COLUMN `objetivos` TEXT NULL AFTER `titulo`"],
             ['mkt_projetos', 'documento_projeto', "ALTER TABLE `mkt_projetos` ADD COLUMN `documento_projeto` LONGTEXT NULL AFTER `escopo`"],
             ['mkt_projetos', 'condicoes_comerciais', "ALTER TABLE `mkt_projetos` ADD COLUMN `condicoes_comerciais` TEXT NULL AFTER `cronograma`"],
@@ -93,12 +96,30 @@ final class SchemaMigrator
             ['mkt_projetos', 'valor_plataformas', "ALTER TABLE `mkt_projetos` ADD COLUMN `valor_plataformas` DECIMAL(10, 2) NOT NULL DEFAULT 0.00 AFTER `valor_devsolutio`"],
             ['mkt_projetos', 'autorizado_por_nome', "ALTER TABLE `mkt_projetos` ADD COLUMN `autorizado_por_nome` VARCHAR(150) NULL AFTER `token_aprovacao`"],
             ['mkt_aprovacoes_log', 'autorizador_nome', "ALTER TABLE `mkt_aprovacoes_log` ADD COLUMN `autorizador_nome` VARCHAR(150) NULL AFTER `acao`"],
+            ['os_ordens', 'descricao_servico', "ALTER TABLE `os_ordens` ADD COLUMN `descricao_servico` TEXT NULL AFTER `acessorios_deixados`"],
+            ['os_ordens', 'usou_pecas', "ALTER TABLE `os_ordens` ADD COLUMN `usou_pecas` TINYINT(1) NOT NULL DEFAULT 0 AFTER `solucao_aplicada`"],
         ];
 
         foreach ($alterChecks as [$table, $column, $sql]) {
             if (self::tableExists($pdo, $table) && !self::columnExists($pdo, $table, $column)) {
                 $pdo->exec($sql);
                 $applied[] = "ALTER {$table}.{$column}";
+            }
+        }
+
+        if (self::tableExists($pdo, 'users')) {
+            if (!self::columnTypeContains($pdo, 'users', 'perfil', 'engenheiro')) {
+                try {
+                    $pdo->exec("ALTER TABLE `users` MODIFY `perfil` ENUM('admin', 'engenheiro', 'tecnico', 'cliente') NOT NULL DEFAULT 'cliente'");
+                    $applied[] = 'ALTER users.perfil (+engenheiro)';
+                } catch (Throwable $e) {
+                    error_log('[SchemaMigrator] users.perfil engenheiro: ' . $e->getMessage());
+                }
+            }
+            try {
+                $pdo->exec("ALTER TABLE `users` MODIFY `observacoes_internas` LONGTEXT NULL, MODIFY `informacoes_cliente` LONGTEXT NULL");
+            } catch (Throwable $e) {
+                error_log('[SchemaMigrator] users rich text columns: ' . $e->getMessage());
             }
         }
 
@@ -261,6 +282,7 @@ final class SchemaMigrator
                     `modelo` VARCHAR(120) NOT NULL,
                     `numero_serie` VARCHAR(120) NULL,
                     `acessorios_deixados` TEXT NULL,
+                    `descricao_servico` TEXT NULL,
                     `defeito_relatado` TEXT NOT NULL,
                     `checklist_entrada` TEXT NULL,
                     `laudo_inicial` TEXT NULL,
@@ -271,6 +293,7 @@ final class SchemaMigrator
                     `status` ENUM('aguardando_analise', 'aguardando_aprovacao', 'em_manutencao', 'aguardando_peca', 'testes_finais', 'pronto_retirada', 'entregue', 'cancelada') NOT NULL DEFAULT 'aguardando_analise',
                     `diagnostico_final` TEXT NULL,
                     `solucao_aplicada` TEXT NULL,
+                    `usou_pecas` TINYINT(1) NOT NULL DEFAULT 0,
                     `pecas_trocadas` TEXT NULL,
                     `garantia_dias` INT UNSIGNED NOT NULL DEFAULT 90,
                     `token_aprovacao` VARCHAR(128) NOT NULL,
@@ -428,5 +451,15 @@ final class SchemaMigrator
         $stmt->bindValue(':c', $column);
         $stmt->execute();
         return (int)$stmt->fetchColumn() > 0;
+    }
+
+    private static function columnTypeContains(PDO $pdo, string $table, string $column, string $needle): bool
+    {
+        $stmt = $pdo->prepare("SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :t AND COLUMN_NAME = :c LIMIT 1");
+        $stmt->bindValue(':t', $table);
+        $stmt->bindValue(':c', $column);
+        $stmt->execute();
+        $type = (string)$stmt->fetchColumn();
+        return $type !== '' && stripos($type, $needle) !== false;
     }
 }

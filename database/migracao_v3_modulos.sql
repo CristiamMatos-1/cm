@@ -83,16 +83,18 @@ SET @s := (SELECT IF(COUNT(*) = 0,
     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND INDEX_NAME = 'idx_users_perfil');
 PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
+ALTER TABLE `users` MODIFY `perfil` ENUM('admin', 'engenheiro', 'tecnico', 'cliente') NOT NULL DEFAULT 'cliente';
+
 SET @s := (SELECT IF(COUNT(*) = 0,
-    'ALTER TABLE `users` ADD COLUMN `observacoes_internas` TEXT NULL COMMENT ''Exclusivo DevSolutio (invisível ao cliente)''',
-    'DO 0')
+    'ALTER TABLE `users` ADD COLUMN `observacoes_internas` LONGTEXT NULL COMMENT ''Uso interno — restrito a Administrador e Engenheiro''',
+    'ALTER TABLE `users` MODIFY `observacoes_internas` LONGTEXT NULL')
     FROM information_schema.COLUMNS
     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'observacoes_internas');
 PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
 SET @s := (SELECT IF(COUNT(*) = 0,
-    'ALTER TABLE `users` ADD COLUMN `informacoes_cliente` TEXT NULL COMMENT ''Informações visíveis ao cliente em seu perfil e painel''',
-    'DO 0')
+    'ALTER TABLE `users` ADD COLUMN `informacoes_cliente` LONGTEXT NULL COMMENT ''Uso externo — senhas, controles de acesso e informações visíveis ao cliente''',
+    'ALTER TABLE `users` MODIFY `informacoes_cliente` LONGTEXT NULL')
     FROM information_schema.COLUMNS
     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'informacoes_cliente');
 PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
@@ -260,6 +262,7 @@ CREATE TABLE IF NOT EXISTS `os_ordens` (
     `modelo` VARCHAR(120) NOT NULL,
     `numero_serie` VARCHAR(120) NULL,
     `acessorios_deixados` TEXT NULL,
+    `descricao_servico` TEXT NULL,
     `defeito_relatado` TEXT NOT NULL,
     `checklist_entrada` JSON NULL,
     `laudo_inicial` TEXT NULL,
@@ -279,6 +282,7 @@ CREATE TABLE IF NOT EXISTS `os_ordens` (
     ) NOT NULL DEFAULT 'aguardando_analise',
     `diagnostico_final` TEXT NULL,
     `solucao_aplicada` TEXT NULL,
+    `usou_pecas` TINYINT(1) NOT NULL DEFAULT 0,
     `pecas_trocadas` TEXT NULL,
     `garantia_dias` INT UNSIGNED NOT NULL DEFAULT 90,
     `token_aprovacao` VARCHAR(128) NOT NULL,
@@ -296,6 +300,11 @@ CREATE TABLE IF NOT EXISTS `os_ordens` (
     CONSTRAINT `fk_os_cliente` FOREIGN KEY (`cliente_id`) REFERENCES `users`(`id`) ON DELETE CASCADE,
     CONSTRAINT `fk_os_tecnico` FOREIGN KEY (`tecnico_id`) REFERENCES `users`(`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+SET @s := (SELECT IF(COUNT(*) = 0, 'ALTER TABLE `os_ordens` ADD COLUMN `descricao_servico` TEXT NULL AFTER `acessorios_deixados`', 'DO 0') FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'os_ordens' AND COLUMN_NAME = 'descricao_servico');
+PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+SET @s := (SELECT IF(COUNT(*) = 0, 'ALTER TABLE `os_ordens` ADD COLUMN `usou_pecas` TINYINT(1) NOT NULL DEFAULT 0 AFTER `solucao_aplicada`', 'DO 0') FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'os_ordens' AND COLUMN_NAME = 'usou_pecas');
+PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
 CREATE TABLE IF NOT EXISTS `os_fotos` (
     `id` INT AUTO_INCREMENT PRIMARY KEY,

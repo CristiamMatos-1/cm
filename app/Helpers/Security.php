@@ -113,4 +113,112 @@ class Security {
         $value = preg_replace('/[^0-9.\-]/', '', $value);
         return is_numeric($value) ? round((float)$value, 2) : 0.0;
     }
+
+    /**
+     * Sanitiza HTML vindo do editor de texto rico permitindo apenas tags seguras (prevenção rigorosa de XSS).
+     */
+    public static function sanitizeRichHtml($html) {
+        $raw = trim(str_replace("\0", '', (string)$html));
+        if ($raw === '') {
+            return '';
+        }
+
+        $allowedTags = [
+            'p', 'br', 'div', 'strong', 'b', 'em', 'i', 'u', 's',
+            'ul', 'ol', 'li', 'h2', 'h3', 'h4', 'blockquote',
+            'pre', 'code', 'hr', 'a', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'span'
+        ];
+        $forbiddenSubtrees = ['script', 'style', 'iframe', 'object', 'embed', 'form', 'input', 'textarea', 'button', 'svg', 'math', 'link', 'meta', 'base'];
+
+        if (!class_exists('\DOMDocument')) {
+            $tagList = '<' . implode('><', $allowedTags) . '>';
+            return trim(strip_tags($raw, $tagList));
+        }
+
+        $prev = libxml_use_internal_errors(true);
+        $dom = new \DOMDocument('1.0', 'UTF-8');
+        $wrapped = '<!DOCTYPE html><html><head><meta charset="UTF-8"></head><body><div id="__rich_root__">' . $raw . '</div></body></html>';
+        $dom->loadHTML($wrapped, LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD);
+        libxml_clear_errors();
+        libxml_use_internal_errors($prev);
+
+        $root = $dom->getElementById('__rich_root__');
+        if (!$root) {
+            return nl2br(self::esc(strip_tags($raw)));
+        }
+
+        $cleanNode = function (\DOMNode $node) use (&$cleanNode, $allowedTags, $forbiddenSubtrees, $dom): void {
+            $children = [];
+            foreach ($node->childNodes as $child) {
+                $children[] = $child;
+            }
+            foreach ($children as $child) {
+                if ($child instanceof \DOMComment) {
+                    $node->removeChild($child);
+                    continue;
+                }
+                if (!($child instanceof \DOMElement)) {
+                    continue;
+                }
+                $tag = strtolower($child->tagName);
+                if (in_array($tag, $forbiddenSubtrees, true)) {
+                    $node->removeChild($child);
+                    continue;
+                }
+
+                $cleanNode($child);
+
+                if (!in_array($tag, $allowedTags, true)) {
+                    while ($child->firstChild) {
+                        $node->insertBefore($child->firstChild, $child);
+                    }
+                    $node->removeChild($child);
+                    continue;
+                }
+
+                // Remove todos os atributos exceto href seguro em <a>
+                $hrefSafe = null;
+                if ($tag === 'a' && $child->hasAttribute('href')) {
+                    $href = trim((string)$child->getAttribute('href'));
+                    if (preg_match('/^(https?:\/\/|mailto:)/i', $href)) {
+                        $hrefSafe = $href;
+                    }
+                }
+                while ($child->attributes->length > 0) {
+                    $child->removeAttributeNode($child->attributes->item(0));
+                }
+                if ($tag === 'a' && $hrefSafe !== null) {
+                    $child->setAttribute('href', $hrefSafe);
+                    $child->setAttribute('target', '_blank');
+                    $child->setAttribute('rel', 'noopener noreferrer');
+                }
+            }
+        };
+
+        $cleanNode($root);
+
+        $output = '';
+        foreach ($root->childNodes as $child) {
+            $output .= $dom->saveHTML($child);
+        }
+        $output = trim($output);
+        if (trim(strip_tags($output)) === '' && stripos($output, '<table') === false && stripos($output, '<hr') === false) {
+            return '';
+        }
+        return $output;
+    }
+
+    /**
+     * Renderiza conteúdo salvo pelo editor rico (ou texto puro legado) de forma segura contra XSS.
+     */
+    public static function renderRichHtml($content) {
+        $text = trim((string)$content);
+        if ($text === '') {
+            return '';
+        }
+        if (preg_match('/<(p|br|div|strong|b|em|i|u|s|ul|ol|li|h[2-4]|table|pre|code|blockquote|a)\b/i', $text)) {
+            return self::sanitizeRichHtml($text);
+        }
+        return nl2br(self::esc($text));
+    }
 }

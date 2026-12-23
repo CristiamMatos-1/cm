@@ -38,13 +38,55 @@ class OrdemServicoService
         $this->repo = $repo ?? new OrdemServicoRepository();
     }
 
-    public function openOrder(array $data, array $uploadedPhotos, int $userId): array
+    public function openOrder(array $data, array $uploadedPhotos, int $userId, array $hardwareItems = []): array
     {
-        return Database::transaction(function () use ($data, $uploadedPhotos, $userId): array {
+        return Database::transaction(function () use ($data, $uploadedPhotos, $userId, $hardwareItems): array {
             $data['codigo_os'] = 'OS-' . date('Ymd') . '-' . strtoupper(bin2hex(random_bytes(3)));
             $data['token_aprovacao'] = bin2hex(random_bytes(32));
 
+            $validParts = [];
+            $partsSummaryLines = [];
+            if (!empty($data['usou_pecas'])) {
+                foreach ($hardwareItems as $part) {
+                    $desc = trim((string)($part['descricao'] ?? ''));
+                    $qtd = max(1, (int)($part['quantidade'] ?? 1));
+                    $unit = max(0.0, round((float)($part['valor_unitario'] ?? 0), 2));
+                    if ($desc === '') {
+                        continue;
+                    }
+                    $validParts[] = [
+                        'descricao'      => $desc,
+                        'quantidade'     => $qtd,
+                        'valor_unitario' => $unit,
+                    ];
+                    $partsSummaryLines[] = $qtd . 'x ' . $desc . ($unit > 0 ? ' (R$ ' . number_format($unit, 2, ',', '.') . ')' : '');
+                }
+            }
+
+            if (empty($data['pecas_trocadas']) && !empty($partsSummaryLines)) {
+                $data['pecas_trocadas'] = implode("\n", $partsSummaryLines);
+            }
+
             $ordemId = $this->repo->create($data);
+
+            $valorMaoObra = max(0.0, round((float)($data['valor_mao_obra'] ?? 0), 2));
+            if ($valorMaoObra > 0) {
+                $laborDesc = !empty($data['descricao_servico'])
+                    ? 'Mão de Obra — ' . substr((string)$data['descricao_servico'], 0, 140)
+                    : 'Mão de Obra — Manutenção de ' . (($data['tipo_equipamento'] ?? '') === 'desktop' ? 'Computador (Desktop)' : 'Notebook');
+                $this->repo->addBudgetItem($ordemId, 'mao_obra', $laborDesc, 1, $valorMaoObra);
+            }
+
+            foreach ($validParts as $part) {
+                if ($part['valor_unitario'] > 0) {
+                    $this->repo->addBudgetItem($ordemId, 'peca', $part['descricao'], $part['quantidade'], $part['valor_unitario']);
+                }
+            }
+
+            if ($valorMaoObra > 0 || !empty($validParts)) {
+                $this->repo->recalculateTotals($ordemId);
+            }
+
             $uploadErrors = [];
 
             foreach ($this->normalizeMultipleFiles($uploadedPhotos) as $photoFile) {
@@ -60,6 +102,20 @@ class OrdemServicoService
             }
 
             return ['id' => $ordemId, 'upload_errors' => $uploadErrors];
+        });
+    }
+
+    public function updateBench(int $ordemId, array $data, ?float $directLaborPrice = null): void
+    {
+        Database::transaction(function () use ($ordemId, $data, $directLaborPrice): void {
+            $this->repo->updateExecution($ordemId, $data);
+            if ($directLaborPrice !== null) {
+                $laborDesc = !empty($data['descricao_servico'])
+                    ? 'Mão de Obra — ' . substr((string)$data['descricao_servico'], 0, 140)
+                    : 'Mão de Obra — Manutenção Técnica';
+                $this->repo->syncDirectLaborItem($ordemId, $directLaborPrice, $laborDesc);
+                $this->repo->recalculateTotals($ordemId);
+            }
         });
     }
 

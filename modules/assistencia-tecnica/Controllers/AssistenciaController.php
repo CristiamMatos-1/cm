@@ -55,10 +55,11 @@ class AssistenciaController extends ModuleController
         AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN, AuthMiddleware::ROLE_TECNICO]);
 
         $this->renderModuleView('nova', [
-            'title'          => 'Abrir Ordem de Serviço (OS)',
-            'clientes'       => $this->repo->getClients(),
-            'tecnicos'       => $this->repo->getTechnicians(),
-            'checklistItems' => OrdemServicoService::CHECKLIST_ITEMS,
+            'title'             => 'Abrir Ordem de Serviço — Computador / Notebook',
+            'clientes'          => $this->repo->getClients(),
+            'tecnicos'          => $this->repo->getTechnicians(),
+            'checklistItems'    => OrdemServicoService::CHECKLIST_ITEMS,
+            'selectedClienteId' => (int)($_GET['cliente_id'] ?? 0),
         ]);
     }
 
@@ -73,6 +74,27 @@ class AssistenciaController extends ModuleController
             $checklist[$key] = is_array($postedChecklist) && in_array($key, $postedChecklist, true);
         }
 
+        $usouPecas = !empty($_POST['usou_pecas']);
+        $hardwareItems = [];
+        $pecaDescs = $_POST['peca_descricao'] ?? [];
+        $pecaQtds = $_POST['peca_quantidade'] ?? [];
+        $pecaValores = $_POST['peca_valor'] ?? [];
+
+        if ($usouPecas && is_array($pecaDescs)) {
+            foreach ($pecaDescs as $idx => $desc) {
+                $cleanDesc = Security::sanitizeInput((string)$desc);
+                $qtd = max(1, (int)($pecaQtds[$idx] ?? 1));
+                $val = max(0.0, Security::parseMoney($pecaValores[$idx] ?? '0'));
+                if ($cleanDesc !== '') {
+                    $hardwareItems[] = [
+                        'descricao'      => $cleanDesc,
+                        'quantidade'     => $qtd,
+                        'valor_unitario' => $val,
+                    ];
+                }
+            }
+        }
+
         $dados = [
             'cliente_id'          => (int)($_POST['cliente_id'] ?? 0),
             'tecnico_id'          => !empty($_POST['tecnico_id']) ? (int)$_POST['tecnico_id'] : AuthMiddleware::userId(),
@@ -81,16 +103,22 @@ class AssistenciaController extends ModuleController
             'modelo'              => Security::sanitizeInput($_POST['modelo'] ?? ''),
             'numero_serie'        => Security::sanitizeInput($_POST['numero_serie'] ?? ''),
             'acessorios_deixados' => Security::sanitizeInput($_POST['acessorios_deixados'] ?? ''),
+            'descricao_servico'   => Security::sanitizeInput($_POST['descricao_servico'] ?? ''),
             'defeito_relatado'    => Security::sanitizeInput($_POST['defeito_relatado'] ?? ''),
+            'laudo_inicial'       => Security::sanitizeInput($_POST['laudo_inicial'] ?? ''),
+            'solucao_aplicada'    => Security::sanitizeInput($_POST['solucao_aplicada'] ?? ''),
+            'usou_pecas'          => $usouPecas ? 1 : 0,
+            'pecas_trocadas'      => Security::sanitizeInput($_POST['pecas_trocadas'] ?? ''),
+            'valor_mao_obra'      => max(0.0, Security::parseMoney($_POST['valor_mao_obra'] ?? '0')),
             'checklist_entrada'   => json_encode($checklist, JSON_UNESCAPED_UNICODE),
         ];
 
         if ($dados['cliente_id'] <= 0 || $dados['marca'] === '' || $dados['modelo'] === '' || $dados['defeito_relatado'] === '') {
-            $this->flash('error', 'Preencha cliente, marca, modelo e defeito relatado.');
+            $this->flash('error', 'Preencha cliente, marca, modelo e defeito apresentado pelo cliente.');
             $this->redirect('/m/assistencia-tecnica/nova');
         }
 
-        $res = $this->service->openOrder($dados, $_FILES['fotos'] ?? [], (int)AuthMiddleware::userId());
+        $res = $this->service->openOrder($dados, $_FILES['fotos'] ?? [], (int)AuthMiddleware::userId(), $hardwareItems);
         if (!empty($res['upload_errors'])) {
             $this->flash('warning', 'OS aberta, mas alguns arquivos foram recusados: ' . implode(' ', $res['upload_errors']));
         } else {
@@ -148,18 +176,25 @@ class AssistenciaController extends ModuleController
             $orcStatus = 'aguardando_aprovacao';
         }
 
-        $this->repo->updateExecution((int)$id, [
+        $directLaborPrice = isset($_POST['valor_mao_obra']) && trim((string)$_POST['valor_mao_obra']) !== ''
+            ? max(0.0, Security::parseMoney($_POST['valor_mao_obra']))
+            : null;
+
+        $this->service->updateBench((int)$id, [
             'tecnico_id'        => !empty($_POST['tecnico_id']) ? (int)$_POST['tecnico_id'] : $os['tecnico_id'],
             'status'            => $status,
+            'descricao_servico' => Security::sanitizeInput($_POST['descricao_servico'] ?? ($os['descricao_servico'] ?? '')),
+            'defeito_relatado'  => Security::sanitizeInput($_POST['defeito_relatado'] ?? $os['defeito_relatado']),
             'laudo_inicial'     => Security::sanitizeInput($_POST['laudo_inicial'] ?? ''),
             'diagnostico_final' => Security::sanitizeInput($_POST['diagnostico_final'] ?? ''),
             'solucao_aplicada'  => Security::sanitizeInput($_POST['solucao_aplicada'] ?? ''),
+            'usou_pecas'        => !empty($_POST['usou_pecas']) ? 1 : 0,
             'pecas_trocadas'    => Security::sanitizeInput($_POST['pecas_trocadas'] ?? ''),
             'garantia_dias'     => (int)($_POST['garantia_dias'] ?? 90),
             'orcamento_status'  => $orcStatus,
-        ]);
+        ], $directLaborPrice);
 
-        $this->flash('success', 'Bancada e laudo técnico atualizados.');
+        $this->flash('success', 'Ordem de Serviço, laudo técnico e valores atualizados com sucesso.');
         $this->redirect('/m/assistencia-tecnica/ver/' . (int)$id);
     }
 

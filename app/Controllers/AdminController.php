@@ -16,8 +16,8 @@ use app\Helpers\UploadHelper;
 
 class AdminController extends Controller {
 
-    private const PERFIS_FUNCIONARIO = ['admin', 'tecnico'];
-    private const PERMISSOES_VALIDAS = ['abrir_chamado_admin', 'criar_orcamento', 'acesso_financeiro', 'gerar_relatorios'];
+    private const PERFIS_FUNCIONARIO = ['admin', 'engenheiro', 'tecnico'];
+    private const PERMISSOES_VALIDAS = ['abrir_chamado_admin', 'criar_orcamento', 'acesso_financeiro', 'gerar_relatorios', 'acesso_interno_cliente'];
 
     private function sanitizePermissoes($permissoes) {
         if (!is_array($permissoes)) {
@@ -37,8 +37,8 @@ class AdminController extends Controller {
             exit;
         }
 
-        // Técnicos só acessam rotas administrativas liberadas pelas suas permissões granulares.
-        if ($_SESSION['user_type'] === 'tecnico') {
+        // Técnicos e Engenheiros só acessam rotas administrativas permitidas pelo perfil/permissões granulares.
+        if (in_array($_SESSION['user_type'], ['tecnico', 'engenheiro'], true)) {
             $url = isset($_GET['url']) ? trim((string)$_GET['url'], '/') : '';
             $parts = explode('/', strtolower($url));
             $action = $parts[1] ?? 'index';
@@ -57,13 +57,21 @@ class AdminController extends Controller {
                 ],
                 'gerar_relatorios' => ['relatorios'],
                 'abrir_chamado_admin' => ['chamados', 'editarchamado', 'salvaredicaochamado', 'imprimirchamado', 'enviaremailchamado'],
+                'acesso_interno_cliente' => ['clientes', 'editarcliente', 'salvaredicaocliente'],
             ];
 
-            $permitido = false;
-            foreach ($routesByPermission as $perm => $actions) {
-                if (in_array($perm, $perms, true) && in_array($action, $actions, true)) {
-                    $permitido = true;
-                    break;
+            $engineerDefaultRoutes = [
+                'clientes', 'editarcliente', 'salvaredicaocliente',
+                'projetos', 'novoprojeto', 'salvarprojeto', 'editarprojeto', 'salvaredicaoprojeto',
+            ];
+
+            $permitido = $_SESSION['user_type'] === 'engenheiro' && in_array($action, $engineerDefaultRoutes, true);
+            if (!$permitido) {
+                foreach ($routesByPermission as $perm => $actions) {
+                    if (in_array($perm, $perms, true) && in_array($action, $actions, true)) {
+                        $permitido = true;
+                        break;
+                    }
                 }
             }
 
@@ -189,15 +197,23 @@ class AdminController extends Controller {
             return;
         }
 
+        $canAccessInternal = \Config\AuthMiddleware::canAccessClientInternalNotes();
+        if (!$canAccessInternal) {
+            unset($cliente['observacoes_internas']);
+        }
+
         $this->view('admin/editar_cliente', [
             'title' => 'Editar Cliente',
             'cliente' => $cliente,
+            'canAccessInternal' => $canAccessInternal,
             'csrf_token' => Security::generateCsrfToken()
         ]);
     }
 
     public function salvarEdicaoCliente($id) {
         $this->requirePost();
+
+        $canAccessInternal = \Config\AuthMiddleware::canAccessClientInternalNotes();
 
         $dados = [
             'nome' => Security::sanitizeInput($_POST['nome'] ?? ''),
@@ -211,12 +227,15 @@ class AdminController extends Controller {
             'cidade' => Security::sanitizeInput($_POST['cidade'] ?? ''),
             'estado' => Security::sanitizeInput($_POST['estado'] ?? ''),
             'responsavel_nome' => Security::sanitizeInput($_POST['responsavel_nome'] ?? ''),
-            'observacoes_internas' => trim(str_replace("\0", '', (string)($_POST['observacoes_internas'] ?? ''))),
-            'informacoes_cliente' => trim(str_replace("\0", '', (string)($_POST['informacoes_cliente'] ?? '')))
+            'informacoes_cliente' => Security::sanitizeRichHtml($_POST['informacoes_cliente'] ?? '')
         ];
 
+        if ($canAccessInternal) {
+            $dados['observacoes_internas'] = Security::sanitizeRichHtml($_POST['observacoes_internas'] ?? '');
+        }
+
         $userModel = new UserModel();
-        if ($userModel->updateClient($id, $dados)) {
+        if ($userModel->updateClient($id, $dados, $canAccessInternal)) {
             $this->flash('success', 'Cadastro e anotações do cliente salvos com sucesso.');
         } else {
             $this->flash('error', 'Não foi possível atualizar os dados do cliente.');

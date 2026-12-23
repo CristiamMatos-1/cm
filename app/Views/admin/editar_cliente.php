@@ -1,16 +1,21 @@
 <?php require_once APP_PATH . '/Views/layout/header.php'; ?>
 
-<div class="max-w-4xl mx-auto">
-    <div class="flex items-center justify-between mb-6">
+<div class="max-w-5xl mx-auto">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
         <h2 class="text-2xl font-bold text-gray-800">Editar Cliente</h2>
-        <a href="<?= BASE_URL ?>/admin/clientes" class="text-gray-500 hover:text-gray-700">
-            <i class="fas fa-arrow-left mr-1"></i> Voltar
-        </a>
+        <div class="flex items-center gap-3">
+            <a href="<?= BASE_URL ?>/m/assistencia-tecnica/nova?cliente_id=<?= (int)$cliente['id'] ?>" class="bg-emerald-600 text-white px-3.5 py-2 rounded-lg text-xs font-semibold shadow hover:bg-emerald-700 transition-colors">
+                <i class="fas fa-laptop-medical mr-1"></i> Abrir OS (PC / Notebook)
+            </a>
+            <a href="<?= BASE_URL ?>/admin/clientes" class="text-gray-500 hover:text-gray-700 text-sm">
+                <i class="fas fa-arrow-left mr-1"></i> Voltar
+            </a>
+        </div>
     </div>
 
     <div class="bg-white rounded-lg shadow-sm p-6">
-        <form action="<?= BASE_URL ?>/admin/salvarEdicaoCliente/<?= $cliente['id'] ?>" method="POST">
-            <input type="hidden" name="csrf_token" value="<?= $csrf_token ?? '' ?>">
+        <form action="<?= BASE_URL ?>/admin/salvarEdicaoCliente/<?= (int)$cliente['id'] ?>" method="POST">
+            <input type="hidden" name="csrf_token" value="<?= \app\Helpers\Security::esc($csrf_token ?? '') ?>">
             
             <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
                 <!-- Informações Básicas -->
@@ -83,44 +88,59 @@
 
             <hr class="my-6 border-gray-200">
             <div class="mb-4">
-                <h3 class="text-lg font-bold text-gray-800">Informações &amp; Anotações do Cliente</h3>
-                <p class="text-xs text-gray-500 mt-1">Separe claramente o que é uso interno da DevSolutio daquilo que o cliente verá no seu perfil ao entrar no sistema.</p>
+                <h3 class="text-lg font-bold text-gray-800">Editores de Informações do Cliente (Uso Externo vs. Uso Interno)</h3>
+                <p class="text-xs text-gray-500 mt-1">Utilize o editor de texto rico para organizar senhas, controles de acessos, links e anotações com segurança.</p>
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <!-- Campo 1: Exclusivo DevSolutio -->
-                <div class="rounded-lg border-2 border-amber-300 bg-amber-50/70 p-4 flex flex-col">
-                    <div class="flex items-center justify-between gap-2 mb-2">
-                        <label for="observacoes_internas" class="text-sm font-bold text-amber-900 flex items-center gap-2">
-                            <i class="fas fa-lock text-amber-600"></i>
-                            Dados Internos — Exclusivo DevSolutio
-                        </label>
-                        <span class="px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide rounded-full bg-amber-200 text-amber-900">
-                            Privado
-                        </span>
-                    </div>
-                    <p class="text-xs text-amber-800 mb-3">
-                        Visível <strong>apenas</strong> para a equipe DevSolutio (Admin/Técnicos). O cliente <strong>nunca</strong> visualiza este conteúdo.
-                    </p>
-                    <textarea id="observacoes_internas" name="observacoes_internas" rows="7" placeholder="Ex.: Histórico comercial, particularidades técnicas da infraestrutura, contatos internos, observações estratégicas da conta..." class="w-full flex-1 px-3 py-2 text-sm bg-white border border-amber-300 rounded focus:outline-none focus:ring-2 focus:ring-amber-400"><?= \app\Helpers\Security::esc($cliente['observacoes_internas'] ?? '') ?></textarea>
-                </div>
-
-                <!-- Campo 2: Visível ao Cliente -->
-                <div class="rounded-lg border-2 border-blue-300 bg-blue-50/70 p-4 flex flex-col">
-                    <div class="flex items-center justify-between gap-2 mb-2">
+            <div class="space-y-6">
+                <!-- Campo 1: USO EXTERNO (Visível ao Cliente - Senhas, Controles de Acesso, Orientações) -->
+                <div class="rounded-xl border-2 border-blue-300 bg-blue-50/70 p-5">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
                         <label for="informacoes_cliente" class="text-sm font-bold text-blue-900 flex items-center gap-2">
-                            <i class="fas fa-eye text-blue-600"></i>
-                            Informações para o Cliente
+                            <i class="fas fa-key text-blue-600"></i>
+                            Uso Externo — Informações, Senhas e Controles de Acesso (Visível ao Cliente)
                         </label>
-                        <span class="px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide rounded-full bg-blue-200 text-blue-900">
-                            Portal do Cliente
+                        <span class="px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide rounded-full bg-blue-200 text-blue-900">
+                            <i class="fas fa-eye mr-1"></i> Portal do Cliente
                         </span>
                     </div>
                     <p class="text-xs text-blue-800 mb-3">
-                        Exibido automaticamente no <strong>Perfil do Cliente</strong> e no painel ao entrar no sistema para acompanhar chamados.
+                        Exibido no <strong>Perfil do Cliente</strong> e no painel de chamados. Ideal para deixar mensagens importantes, credenciais/senhas compartilhadas, controles de acesso, SLA e links úteis.
                     </p>
-                    <textarea id="informacoes_cliente" name="informacoes_cliente" rows="7" placeholder="Ex.: Horários de atendimento dedicados, SLA contratado, links úteis, instruções de suporte, avisos importantes para este cliente..." class="w-full flex-1 px-3 py-2 text-sm bg-white border border-blue-300 rounded focus:outline-none focus:ring-2 focus:ring-corpBlue-500"><?= \app\Helpers\Security::esc($cliente['informacoes_cliente'] ?? '') ?></textarea>
+                    <textarea id="informacoes_cliente" name="informacoes_cliente" rows="8"
+                        data-rich-editor="1" data-rich-theme="blue" data-rich-access-table="1"
+                        placeholder="Escreva aqui informações confidenciais de senhas, controles de acessos, links e orientações para o cliente..."
+                        class="w-full px-3 py-2 text-sm bg-white border border-blue-300 rounded"><?= \app\Helpers\Security::esc($cliente['informacoes_cliente'] ?? '') ?></textarea>
                 </div>
+
+                <!-- Campo 2: USO INTERNO (Restrito exclusivamente a Administrador e Engenheiro) -->
+                <?php if (!empty($canAccessInternal)): ?>
+                <div class="rounded-xl border-2 border-amber-300 bg-amber-50/70 p-5">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                        <label for="observacoes_internas" class="text-sm font-bold text-amber-900 flex items-center gap-2">
+                            <i class="fas fa-lock text-amber-600"></i>
+                            Uso Interno — Anotações Privadas DevSolutio (Apenas Administrador e Engenheiro)
+                        </label>
+                        <span class="px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide rounded-full bg-amber-200 text-amber-900">
+                            <i class="fas fa-user-shield mr-1"></i> Restrito: Admin &amp; Engenheiro
+                        </span>
+                    </div>
+                    <p class="text-xs text-amber-800 mb-3">
+                        Acesso <strong>estritamente restrito</strong> a <strong>Administrador</strong> e <strong>Engenheiro</strong>. Nem clientes nem técnicos sem permissão de engenheiro visualizam ou editam este campo.
+                    </p>
+                    <textarea id="observacoes_internas" name="observacoes_internas" rows="8"
+                        data-rich-editor="1" data-rich-theme="amber" data-rich-access-table="1"
+                        placeholder="Anotações internas de arquitetura, infraestrutura, senhas root/internas, histórico comercial ou observações sigilosas..."
+                        class="w-full px-3 py-2 text-sm bg-white border border-amber-300 rounded"><?= \app\Helpers\Security::esc($cliente['observacoes_internas'] ?? '') ?></textarea>
+                </div>
+                <?php else: ?>
+                <div class="rounded-xl border border-amber-200 bg-amber-50/50 p-4 text-xs text-amber-900 flex items-center gap-3">
+                    <i class="fas fa-lock text-amber-600 text-lg"></i>
+                    <div>
+                        <strong>Anotações Internas (Restrito):</strong> Apenas usuários com perfil de <strong>Administrador</strong> ou <strong>Engenheiro</strong> podem visualizar ou editar as anotações internas deste cliente.
+                    </div>
+                </div>
+                <?php endif; ?>
             </div>
 
             <div class="mt-8 flex justify-end gap-3">
@@ -135,6 +155,7 @@
     </div>
 </div>
 
+<script src="<?= BASE_URL ?>/assets/js/rich-editor.js"></script>
 <script>
 function buscarCep(cep) {
     cep = cep.replace(/\D/g, '');

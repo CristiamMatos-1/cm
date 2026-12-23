@@ -8,8 +8,8 @@ use app\Helpers\Security;
 class TechController extends Controller {
 
     public function __construct() {
-        // Verifica se o usuário está logado e se é tecnico
-        if (!isset($_SESSION['user_id']) || ($_SESSION['user_type'] ?? '') !== 'tecnico') {
+        // Verifica se o usuário está logado e se é técnico ou engenheiro
+        if (!isset($_SESSION['user_id']) || !in_array($_SESSION['user_type'] ?? '', ['tecnico', 'engenheiro'], true)) {
             $this->redirect('/auth');
             exit;
         }

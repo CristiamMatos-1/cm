@@ -94,24 +94,41 @@ class OrdemServicoRepository
         $stmt = $this->db->prepare("
             INSERT INTO os_ordens (
                 codigo_os, cliente_id, tecnico_id, tipo_equipamento, marca, modelo,
-                numero_serie, acessorios_deixados, defeito_relatado, checklist_entrada,
+                numero_serie, acessorios_deixados, descricao_servico, defeito_relatado,
+                checklist_entrada, laudo_inicial, solucao_aplicada, usou_pecas, pecas_trocadas,
+                valor_pecas, valor_mao_obra, valor_total,
                 status, token_aprovacao
             ) VALUES (
                 :codigo_os, :cliente_id, :tecnico_id, :tipo_equipamento, :marca, :modelo,
-                :numero_serie, :acessorios_deixados, :defeito_relatado, :checklist_entrada,
-                'aguardando_analise', :token_aprovacao
+                :numero_serie, :acessorios_deixados, :descricao_servico, :defeito_relatado,
+                :checklist_entrada, :laudo_inicial, :solucao_aplicada, :usou_pecas, :pecas_trocadas,
+                :valor_pecas, :valor_mao_obra, :valor_total,
+                :status, :token_aprovacao
             )
         ");
+        $valorPecas = round((float)($data['valor_pecas'] ?? 0), 2);
+        $valorMaoObra = round((float)($data['valor_mao_obra'] ?? 0), 2);
+        $valorTotal = round($valorPecas + $valorMaoObra, 2);
+
         $stmt->bindValue(':codigo_os', $data['codigo_os']);
         $stmt->bindValue(':cliente_id', (int)$data['cliente_id'], PDO::PARAM_INT);
         $stmt->bindValue(':tecnico_id', !empty($data['tecnico_id']) ? (int)$data['tecnico_id'] : null, PDO::PARAM_INT);
         $stmt->bindValue(':tipo_equipamento', $data['tipo_equipamento']);
         $stmt->bindValue(':marca', $data['marca']);
         $stmt->bindValue(':modelo', $data['modelo']);
-        $stmt->bindValue(':numero_serie', $data['numero_serie'] ?: null);
-        $stmt->bindValue(':acessorios_deixados', $data['acessorios_deixados'] ?: null);
+        $stmt->bindValue(':numero_serie', ($data['numero_serie'] ?? '') !== '' ? $data['numero_serie'] : null);
+        $stmt->bindValue(':acessorios_deixados', ($data['acessorios_deixados'] ?? '') !== '' ? $data['acessorios_deixados'] : null);
+        $stmt->bindValue(':descricao_servico', ($data['descricao_servico'] ?? '') !== '' ? $data['descricao_servico'] : null);
         $stmt->bindValue(':defeito_relatado', $data['defeito_relatado']);
         $stmt->bindValue(':checklist_entrada', $data['checklist_entrada']);
+        $stmt->bindValue(':laudo_inicial', ($data['laudo_inicial'] ?? '') !== '' ? $data['laudo_inicial'] : null);
+        $stmt->bindValue(':solucao_aplicada', ($data['solucao_aplicada'] ?? '') !== '' ? $data['solucao_aplicada'] : null);
+        $stmt->bindValue(':usou_pecas', !empty($data['usou_pecas']) ? 1 : 0, PDO::PARAM_INT);
+        $stmt->bindValue(':pecas_trocadas', ($data['pecas_trocadas'] ?? '') !== '' ? $data['pecas_trocadas'] : null);
+        $stmt->bindValue(':valor_pecas', $valorPecas);
+        $stmt->bindValue(':valor_mao_obra', $valorMaoObra);
+        $stmt->bindValue(':valor_total', $valorTotal);
+        $stmt->bindValue(':status', !empty($data['status']) ? $data['status'] : 'aguardando_analise');
         $stmt->bindValue(':token_aprovacao', $data['token_aprovacao']);
         $stmt->execute();
 
@@ -125,9 +142,12 @@ class OrdemServicoRepository
             UPDATE os_ordens SET
                 tecnico_id = :tecnico_id,
                 status = :status,
+                descricao_servico = :descricao_servico,
+                defeito_relatado = :defeito_relatado,
                 laudo_inicial = :laudo_inicial,
                 diagnostico_final = :diagnostico_final,
                 solucao_aplicada = :solucao_aplicada,
+                usou_pecas = :usou_pecas,
                 pecas_trocadas = :pecas_trocadas,
                 garantia_dias = :garantia_dias,
                 orcamento_status = :orcamento_status"
@@ -137,14 +157,48 @@ class OrdemServicoRepository
         $stmt = $this->db->prepare($sql);
         $stmt->bindValue(':tecnico_id', !empty($data['tecnico_id']) ? (int)$data['tecnico_id'] : null, PDO::PARAM_INT);
         $stmt->bindValue(':status', $data['status']);
-        $stmt->bindValue(':laudo_inicial', $data['laudo_inicial'] ?: null);
-        $stmt->bindValue(':diagnostico_final', $data['diagnostico_final'] ?: null);
-        $stmt->bindValue(':solucao_aplicada', $data['solucao_aplicada'] ?: null);
-        $stmt->bindValue(':pecas_trocadas', $data['pecas_trocadas'] ?: null);
+        $stmt->bindValue(':descricao_servico', ($data['descricao_servico'] ?? '') !== '' ? $data['descricao_servico'] : null);
+        $stmt->bindValue(':defeito_relatado', $data['defeito_relatado']);
+        $stmt->bindValue(':laudo_inicial', ($data['laudo_inicial'] ?? '') !== '' ? $data['laudo_inicial'] : null);
+        $stmt->bindValue(':diagnostico_final', ($data['diagnostico_final'] ?? '') !== '' ? $data['diagnostico_final'] : null);
+        $stmt->bindValue(':solucao_aplicada', ($data['solucao_aplicada'] ?? '') !== '' ? $data['solucao_aplicada'] : null);
+        $stmt->bindValue(':usou_pecas', !empty($data['usou_pecas']) ? 1 : 0, PDO::PARAM_INT);
+        $stmt->bindValue(':pecas_trocadas', ($data['pecas_trocadas'] ?? '') !== '' ? $data['pecas_trocadas'] : null);
         $stmt->bindValue(':garantia_dias', max(0, (int)$data['garantia_dias']), PDO::PARAM_INT);
         $stmt->bindValue(':orcamento_status', $data['orcamento_status']);
         $stmt->bindValue(':id', $id, PDO::PARAM_INT);
         return $stmt->execute();
+    }
+
+    /**
+     * Atualiza o item principal de mão de obra da OS quando o técnico ajusta o valor diretamente na bancada.
+     */
+    public function syncDirectLaborItem(int $ordemId, float $valorMaoObra, string $descricao = 'Mão de Obra — Manutenção Técnica'): void
+    {
+        $valorMaoObra = max(0.0, round($valorMaoObra, 2));
+        $stmt = $this->db->prepare("SELECT id FROM os_orcamento_itens WHERE ordem_id = :ordem_id AND tipo = 'mao_obra' ORDER BY id ASC");
+        $stmt->bindValue(':ordem_id', $ordemId, PDO::PARAM_INT);
+        $stmt->execute();
+        $rows = $stmt->fetchAll();
+
+        if ($valorMaoObra <= 0) {
+            if (count($rows) === 1) {
+                $del = $this->db->prepare("DELETE FROM os_orcamento_itens WHERE id = :id");
+                $del->bindValue(':id', (int)$rows[0]['id'], PDO::PARAM_INT);
+                $del->execute();
+            }
+            return;
+        }
+
+        if (empty($rows)) {
+            $this->addBudgetItem($ordemId, 'mao_obra', $descricao, 1, $valorMaoObra);
+        } elseif (count($rows) === 1) {
+            $upd = $this->db->prepare("UPDATE os_orcamento_itens SET quantidade = 1, valor_unitario = :v, subtotal = :s WHERE id = :id");
+            $upd->bindValue(':v', $valorMaoObra);
+            $upd->bindValue(':s', $valorMaoObra);
+            $upd->bindValue(':id', (int)$rows[0]['id'], PDO::PARAM_INT);
+            $upd->execute();
+        }
     }
 
     public function addBudgetItem(int $ordemId, string $tipo, string $descricao, int $quantidade, float $valorUnitario): int
@@ -185,22 +239,27 @@ class OrdemServicoRepository
             SELECT
                 COALESCE(SUM(CASE WHEN tipo = 'peca' THEN subtotal ELSE 0 END), 0) AS pecas,
                 COALESCE(SUM(CASE WHEN tipo = 'mao_obra' THEN subtotal ELSE 0 END), 0) AS mao_obra,
-                COALESCE(SUM(subtotal), 0) AS total
+                COALESCE(SUM(subtotal), 0) AS total,
+                SUM(CASE WHEN tipo = 'peca' THEN 1 ELSE 0 END) AS qtd_pecas
             FROM os_orcamento_itens
             WHERE ordem_id = :ordem_id
         ");
         $stmt->bindValue(':ordem_id', $ordemId, PDO::PARAM_INT);
         $stmt->execute();
-        $totals = $stmt->fetch() ?: ['pecas' => 0, 'mao_obra' => 0, 'total' => 0];
+        $totals = $stmt->fetch() ?: ['pecas' => 0, 'mao_obra' => 0, 'total' => 0, 'qtd_pecas' => 0];
 
         $upd = $this->db->prepare("
             UPDATE os_ordens
-            SET valor_pecas = :pecas, valor_mao_obra = :mao_obra, valor_total = :total
+            SET valor_pecas = :pecas,
+                valor_mao_obra = :mao_obra,
+                valor_total = :total,
+                usou_pecas = CASE WHEN :qtd_pecas > 0 THEN 1 ELSE usou_pecas END
             WHERE id = :id
         ");
         $upd->bindValue(':pecas', $totals['pecas']);
         $upd->bindValue(':mao_obra', $totals['mao_obra']);
         $upd->bindValue(':total', $totals['total']);
+        $upd->bindValue(':qtd_pecas', (int)($totals['qtd_pecas'] ?? 0), PDO::PARAM_INT);
         $upd->bindValue(':id', $ordemId, PDO::PARAM_INT);
         $upd->execute();
     }
@@ -289,6 +348,6 @@ class OrdemServicoRepository
 
     public function getTechnicians(): array
     {
-        return $this->db->query("SELECT id, nome, perfil FROM users WHERE perfil IN ('admin', 'tecnico') ORDER BY nome ASC")->fetchAll();
+        return $this->db->query("SELECT id, nome, perfil FROM users WHERE perfil IN ('admin', 'engenheiro', 'tecnico') ORDER BY nome ASC")->fetchAll();
     }
 }

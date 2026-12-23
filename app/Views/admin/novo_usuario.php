@@ -40,7 +40,8 @@
                 <select name="perfil" required class="w-full px-4 py-2 border border-gray-300 rounded focus:ring-2 focus:ring-indigo-500 outline-none bg-gray-50">
                     <optgroup label="Funcionários da Empresa">
                         <option value="admin">Administrador (Acesso Total)</option>
-                        <option value="tecnico">Técnico / Programador / Engenheiro</option>
+                        <option value="engenheiro">Engenheiro (Acesso Técnico + Anotações Internas de Clientes)</option>
+                        <option value="tecnico">Técnico / Programador</option>
                     </optgroup>
                     <optgroup label="Clientes (Acesso Restrito)">
                         <option value="cliente">Cliente</option>
@@ -68,14 +69,19 @@
                 </label>
                 <br>
                 <label class="inline-flex items-center">
-                        <input type="checkbox" name="permissoes[]" value="gerar_relatorios" class="form-checkbox h-4 w-4 text-corpBlue-600">
-                        <span class="ml-2 text-sm text-gray-800">Pode emitir Relatórios (Tempo, Clientes, Financeiro)</span>
-                    </label>
-                    <br>
-                    <label class="inline-flex items-center">
-                        <input type="checkbox" name="permissoes[]" value="acesso_financeiro" class="form-checkbox h-4 w-4 text-corpBlue-600">
-                        <span class="ml-2 text-sm text-gray-800">Pode acessar e gerenciar a Área Contábil / Financeira</span>
-                    </label>
+                    <input type="checkbox" name="permissoes[]" value="gerar_relatorios" class="form-checkbox h-4 w-4 text-corpBlue-600">
+                    <span class="ml-2 text-sm text-gray-800">Pode emitir Relatórios (Tempo, Clientes, Financeiro)</span>
+                </label>
+                <br>
+                <label class="inline-flex items-center">
+                    <input type="checkbox" name="permissoes[]" value="acesso_financeiro" class="form-checkbox h-4 w-4 text-corpBlue-600">
+                    <span class="ml-2 text-sm text-gray-800">Pode acessar e gerenciar a Área Contábil / Financeira</span>
+                </label>
+                <br>
+                <label class="inline-flex items-center">
+                    <input type="checkbox" name="permissoes[]" value="acesso_interno_cliente" class="form-checkbox h-4 w-4 text-amber-600">
+                    <span class="ml-2 text-sm text-gray-800">Engenheiro — Acesso às Anotações Internas dos Clientes</span>
+                </label>
             </div>
         </div>
 

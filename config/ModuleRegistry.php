@@ -49,13 +49,19 @@ final class ModuleRegistry
             ];
         }
 
-        if ($role === AuthMiddleware::ROLE_TECNICO) {
+        if (in_array($role, [AuthMiddleware::ROLE_TECNICO, AuthMiddleware::ROLE_ENGENHEIRO], true)) {
             $menu = [
                 ['href' => '/tech', 'icon' => 'fa-home', 'label' => 'Início', 'section' => 'Principal', 'match' => ['/tech', '/tech/index']],
-                ['href' => '/m/assistencia-tecnica', 'icon' => 'fa-laptop-medical', 'label' => 'Bancada / OS', 'section' => 'Operação', 'match' => ['/m/assistencia-tecnica']],
+                ['href' => '/m/assistencia-tecnica', 'icon' => 'fa-laptop-medical', 'label' => 'Assistência Técnica (OS)', 'section' => 'Operação', 'match' => ['/m/assistencia-tecnica']],
                 ['href' => '/tech/chamados', 'icon' => 'fa-list', 'label' => 'Fila de Chamados', 'section' => 'Operação', 'match' => ['/tech/chamados', '/tech/chamadoview']],
             ];
 
+            if ($role === AuthMiddleware::ROLE_ENGENHEIRO || AuthMiddleware::hasPermission('acesso_interno_cliente')) {
+                $menu[] = ['href' => '/admin/clientes', 'icon' => 'fa-users', 'label' => 'Clientes (Notas Internas)', 'section' => 'Gestão', 'match' => ['/admin/clientes', '/admin/editarcliente']];
+            }
+            if ($role === AuthMiddleware::ROLE_ENGENHEIRO) {
+                $menu[] = ['href' => '/admin/projetos', 'icon' => 'fa-project-diagram', 'label' => 'Eng. de Software', 'section' => 'Operação', 'match' => ['/admin/projetos', '/admin/novoprojeto', '/admin/editarprojeto']];
+            }
             if (AuthMiddleware::hasPermission('abrir_chamado_admin')) {
                 $menu[] = ['href' => '/admin/chamados', 'icon' => 'fa-headset', 'label' => 'Todos os Chamados', 'section' => 'Operação', 'match' => ['/admin/chamados', '/admin/editarchamado']];
             }
