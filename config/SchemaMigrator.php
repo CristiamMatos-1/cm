@@ -17,7 +17,7 @@ final class SchemaMigrator
 
     public static function ensureIfNeeded(): void
     {
-        if (self::$checkedInProcess || !empty($_SESSION['__schema_v3_3_ready'])) {
+        if (self::$checkedInProcess || !empty($_SESSION['__schema_v3_4_ready'])) {
             return;
         }
         self::$checkedInProcess = true;
@@ -26,15 +26,15 @@ final class SchemaMigrator
             $pdo = Database::connection();
             if (self::isAlreadyMigrated($pdo)) {
                 if (session_status() === PHP_SESSION_ACTIVE) {
-                    $_SESSION['__schema_v3_3_ready'] = true;
+                    $_SESSION['__schema_v3_4_ready'] = true;
                 }
                 return;
             }
 
             self::migrate($pdo);
 
-            if (session_status() === PHP_SESSION_ACTIVE) {
-                $_SESSION['__schema_v3_3_ready'] = true;
+            if (self::isAlreadyMigrated($pdo) && session_status() === PHP_SESSION_ACTIVE) {
+                $_SESSION['__schema_v3_4_ready'] = true;
             }
         } catch (Throwable $e) {
             error_log('[SchemaMigrator] Aviso ao verificar/migrar schema v3: ' . $e->getMessage());
@@ -59,9 +59,7 @@ final class SchemaMigrator
             return false;
         }
 
-        return self::columnExists($pdo, 'contracts', 'status')
-            && self::columnExists($pdo, 'companies', 'email_contato')
-            && self::columnExists($pdo, 'users', 'observacoes_internas')
+        return self::columnExists($pdo, 'users', 'observacoes_internas')
             && self::columnExists($pdo, 'users', 'informacoes_cliente')
             && self::columnTypeContains($pdo, 'users', 'perfil', 'engenheiro')
             && self::columnExists($pdo, 'mkt_projetos', 'valor_devsolutio')
@@ -77,33 +75,37 @@ final class SchemaMigrator
         $pdo = $pdo ?? Database::connection();
         $applied = [];
 
-        // 1. Correções aditivas nas tabelas legadas e evolução de users / mkt_projetos / mkt_aprovacoes_log / os_ordens
+        // 1. Correções aditivas nas tabelas legadas (sem cláusula AFTER frágil e com try/catch individual)
         $alterChecks = [
-            ['contracts', 'status', "ALTER TABLE `contracts` ADD COLUMN `status` ENUM('ativo', 'inativo', 'cancelado') NOT NULL DEFAULT 'ativo' AFTER `conteudo_sla`"],
-            ['contracts', 'updated_at', "ALTER TABLE `contracts` ADD COLUMN `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"],
+            ['contracts', 'status', "ALTER TABLE `contracts` ADD COLUMN `status` ENUM('ativo', 'inativo', 'cancelado') NOT NULL DEFAULT 'ativo'"],
+            ['contracts', 'updated_at', "ALTER TABLE `contracts` ADD COLUMN `updated_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"],
             ['companies', 'telefone', "ALTER TABLE `companies` ADD COLUMN `telefone` VARCHAR(30) NULL"],
             ['companies', 'email_contato', "ALTER TABLE `companies` ADD COLUMN `email_contato` VARCHAR(150) NULL"],
             ['companies', 'endereco_completo', "ALTER TABLE `companies` ADD COLUMN `endereco_completo` VARCHAR(255) NULL"],
-            ['companies', 'updated_at', "ALTER TABLE `companies` ADD COLUMN `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"],
+            ['companies', 'updated_at', "ALTER TABLE `companies` ADD COLUMN `updated_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"],
             ['users', 'observacoes_internas', "ALTER TABLE `users` ADD COLUMN `observacoes_internas` LONGTEXT NULL"],
             ['users', 'informacoes_cliente', "ALTER TABLE `users` ADD COLUMN `informacoes_cliente` LONGTEXT NULL"],
-            ['mkt_projetos', 'objetivos', "ALTER TABLE `mkt_projetos` ADD COLUMN `objetivos` TEXT NULL AFTER `titulo`"],
-            ['mkt_projetos', 'documento_projeto', "ALTER TABLE `mkt_projetos` ADD COLUMN `documento_projeto` LONGTEXT NULL AFTER `escopo`"],
-            ['mkt_projetos', 'condicoes_comerciais', "ALTER TABLE `mkt_projetos` ADD COLUMN `condicoes_comerciais` TEXT NULL AFTER `cronograma`"],
-            ['mkt_projetos', 'prazo_contrato_meses', "ALTER TABLE `mkt_projetos` ADD COLUMN `prazo_contrato_meses` INT UNSIGNED NULL DEFAULT 3 AFTER `condicoes_comerciais`"],
-            ['mkt_projetos', 'valor_setup', "ALTER TABLE `mkt_projetos` ADD COLUMN `valor_setup` DECIMAL(10, 2) NOT NULL DEFAULT 0.00 AFTER `valor`"],
-            ['mkt_projetos', 'valor_devsolutio', "ALTER TABLE `mkt_projetos` ADD COLUMN `valor_devsolutio` DECIMAL(10, 2) NOT NULL DEFAULT 0.00 AFTER `valor_setup`"],
-            ['mkt_projetos', 'valor_plataformas', "ALTER TABLE `mkt_projetos` ADD COLUMN `valor_plataformas` DECIMAL(10, 2) NOT NULL DEFAULT 0.00 AFTER `valor_devsolutio`"],
-            ['mkt_projetos', 'autorizado_por_nome', "ALTER TABLE `mkt_projetos` ADD COLUMN `autorizado_por_nome` VARCHAR(150) NULL AFTER `token_aprovacao`"],
-            ['mkt_aprovacoes_log', 'autorizador_nome', "ALTER TABLE `mkt_aprovacoes_log` ADD COLUMN `autorizador_nome` VARCHAR(150) NULL AFTER `acao`"],
-            ['os_ordens', 'descricao_servico', "ALTER TABLE `os_ordens` ADD COLUMN `descricao_servico` TEXT NULL AFTER `acessorios_deixados`"],
-            ['os_ordens', 'usou_pecas', "ALTER TABLE `os_ordens` ADD COLUMN `usou_pecas` TINYINT(1) NOT NULL DEFAULT 0 AFTER `solucao_aplicada`"],
+            ['mkt_projetos', 'objetivos', "ALTER TABLE `mkt_projetos` ADD COLUMN `objetivos` TEXT NULL"],
+            ['mkt_projetos', 'documento_projeto', "ALTER TABLE `mkt_projetos` ADD COLUMN `documento_projeto` LONGTEXT NULL"],
+            ['mkt_projetos', 'condicoes_comerciais', "ALTER TABLE `mkt_projetos` ADD COLUMN `condicoes_comerciais` TEXT NULL"],
+            ['mkt_projetos', 'prazo_contrato_meses', "ALTER TABLE `mkt_projetos` ADD COLUMN `prazo_contrato_meses` INT UNSIGNED NULL DEFAULT 3"],
+            ['mkt_projetos', 'valor_setup', "ALTER TABLE `mkt_projetos` ADD COLUMN `valor_setup` DECIMAL(10, 2) NOT NULL DEFAULT 0.00"],
+            ['mkt_projetos', 'valor_devsolutio', "ALTER TABLE `mkt_projetos` ADD COLUMN `valor_devsolutio` DECIMAL(10, 2) NOT NULL DEFAULT 0.00"],
+            ['mkt_projetos', 'valor_plataformas', "ALTER TABLE `mkt_projetos` ADD COLUMN `valor_plataformas` DECIMAL(10, 2) NOT NULL DEFAULT 0.00"],
+            ['mkt_projetos', 'autorizado_por_nome', "ALTER TABLE `mkt_projetos` ADD COLUMN `autorizado_por_nome` VARCHAR(150) NULL"],
+            ['mkt_aprovacoes_log', 'autorizador_nome', "ALTER TABLE `mkt_aprovacoes_log` ADD COLUMN `autorizador_nome` VARCHAR(150) NULL"],
+            ['os_ordens', 'descricao_servico', "ALTER TABLE `os_ordens` ADD COLUMN `descricao_servico` TEXT NULL"],
+            ['os_ordens', 'usou_pecas', "ALTER TABLE `os_ordens` ADD COLUMN `usou_pecas` TINYINT(1) NOT NULL DEFAULT 0"],
         ];
 
         foreach ($alterChecks as [$table, $column, $sql]) {
             if (self::tableExists($pdo, $table) && !self::columnExists($pdo, $table, $column)) {
-                $pdo->exec($sql);
-                $applied[] = "ALTER {$table}.{$column}";
+                try {
+                    $pdo->exec($sql);
+                    $applied[] = "ALTER {$table}.{$column}";
+                } catch (Throwable $e) {
+                    error_log("[SchemaMigrator] ALTER {$table}.{$column}: " . $e->getMessage());
+                }
             }
         }
 
@@ -194,7 +196,7 @@ final class SchemaMigrator
                 CREATE TABLE IF NOT EXISTS `mkt_documento_revisoes` (
                     `id` INT AUTO_INCREMENT PRIMARY KEY,
                     `projeto_id` INT NOT NULL,
-                    `autor_id` INT NOT NULL,
+                    `autor_id` INT NULL,
                     `versao` INT UNSIGNED NOT NULL DEFAULT 1,
                     `resumo_alteracao` VARCHAR(255) NULL,
                     `conteudo_snapshot` LONGTEXT NOT NULL,
@@ -202,7 +204,7 @@ final class SchemaMigrator
                     `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                     INDEX `idx_mkt_revisoes_projeto` (`projeto_id`, `versao`),
                     CONSTRAINT `fk_mkt_revisoes_projeto` FOREIGN KEY (`projeto_id`) REFERENCES `mkt_projetos`(`id`) ON DELETE CASCADE,
-                    CONSTRAINT `fk_mkt_revisoes_autor` FOREIGN KEY (`autor_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
+                    CONSTRAINT `fk_mkt_revisoes_autor` FOREIGN KEY (`autor_id`) REFERENCES `users`(`id`) ON DELETE SET NULL
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
             ",
             'mkt_etapas' => "
@@ -419,7 +421,7 @@ final class SchemaMigrator
                     `enviado_em` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-                    INDEX `idx_notif_cooldown` (`destinatario_contato`, `tipo_pendencia`, `entidade_tipo`, `entidade_id`, `canal`, `enviado_em`),
+                    INDEX `idx_notif_cooldown` (`destinatario_contato`(120), `tipo_pendencia`, `entidade_tipo`(30), `entidade_id`, `canal`, `enviado_em`),
                     INDEX `idx_notif_enviado` (`enviado_em`),
                     CONSTRAINT `fk_notif_user` FOREIGN KEY (`destinatario_user_id`) REFERENCES `users`(`id`) ON DELETE SET NULL
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
@@ -428,12 +430,53 @@ final class SchemaMigrator
 
         foreach ($tables as $name => $ddl) {
             if (!self::tableExists($pdo, $name)) {
-                $pdo->exec($ddl);
-                $applied[] = "CREATE TABLE {$name}";
+                if (self::createTableResilient($pdo, $name, $ddl)) {
+                    $applied[] = "CREATE TABLE {$name}";
+                }
             }
         }
 
         return $applied;
+    }
+
+    /**
+     * Tenta criar a tabela com FOREIGN KEYs; caso o banco legado use MyISAM/colunas incompatíveis
+     * ou alguma tabela referenciada não exista, recria sem as constraints FK mantendo índices e PK.
+     */
+    private static function createTableResilient(PDO $pdo, string $name, string $ddl): bool
+    {
+        try {
+            $pdo->exec($ddl);
+            return true;
+        } catch (Throwable $firstError) {
+            error_log("[SchemaMigrator] CREATE TABLE {$name} (com FK) falhou: " . $firstError->getMessage());
+            $withoutFk = self::stripForeignKeys($ddl);
+            if ($withoutFk !== $ddl) {
+                try {
+                    $pdo->exec($withoutFk);
+                    error_log("[SchemaMigrator] CREATE TABLE {$name} aplicada via fallback sem FK.");
+                    return true;
+                } catch (Throwable $secondError) {
+                    error_log("[SchemaMigrator] CREATE TABLE {$name} (fallback) falhou: " . $secondError->getMessage());
+                }
+            }
+            return false;
+        }
+    }
+
+    private static function stripForeignKeys(string $ddl): string
+    {
+        $lines = preg_split('/\r?\n/', $ddl) ?: [];
+        $filtered = [];
+        foreach ($lines as $line) {
+            if (preg_match('/^\s*(CONSTRAINT\s+`?[^`\s]+`?\s+)?FOREIGN\s+KEY\b/i', $line)) {
+                continue;
+            }
+            $filtered[] = $line;
+        }
+        $clean = implode("\n", $filtered);
+        // Remove vírgula sobrando antes do parêntese de fechamento da tabela
+        return (string)preg_replace('/,(\s*\)\s*ENGINE=)/i', '$1', $clean);
     }
 
     private static function tableExists(PDO $pdo, string $table): bool

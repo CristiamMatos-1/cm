@@ -126,8 +126,11 @@ try {
     $rawMsg = $e->getMessage();
     if (strpos($rawMsg, '[CONFIG_DB_MISSING]') === 0) {
         $message = trim(substr($rawMsg, strlen('[CONFIG_DB_MISSING]')));
+    } elseif (APP_DEBUG || (($_SESSION['user_type'] ?? '') === 'admin')) {
+        $shortFile = basename($e->getFile()) . ':' . $e->getLine();
+        $message = 'Erro técnico (' . $shortFile . '): ' . $rawMsg;
     } else {
-        $message = APP_DEBUG ? $rawMsg : 'Ocorreu um erro inesperado. Tente novamente em instantes.';
+        $message = 'Ocorreu um erro inesperado. Tente novamente em instantes.';
     }
     renderHttpError(500, $message);
 }

@@ -422,7 +422,7 @@ CREATE TABLE IF NOT EXISTS `notificacoes_log` (
     `enviado_em` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    INDEX `idx_notif_cooldown` (`destinatario_contato`, `tipo_pendencia`, `entidade_tipo`, `entidade_id`, `canal`, `enviado_em`),
+    INDEX `idx_notif_cooldown` (`destinatario_contato`(120), `tipo_pendencia`, `entidade_tipo`(30), `entidade_id`, `canal`, `enviado_em`),
     INDEX `idx_notif_enviado` (`enviado_em`),
     CONSTRAINT `fk_notif_user` FOREIGN KEY (`destinatario_user_id`) REFERENCES `users`(`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
