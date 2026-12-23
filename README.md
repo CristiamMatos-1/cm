@@ -61,8 +61,8 @@ composer install --no-dev --optimize-autoloader
 ```
 
 Pacotes utilizados:
-- `phpmailer/phpmailer` (`^6.9`) — envio de e-mails HTML responsivos com SMTP autenticado e anexo PDF.
-- `dompdf/dompdf` (`^2.0`) — geração de PDF do Relatório Técnico Final de Assistência Técnica (possui fallback automático para visualização HTML pronta para impressão caso `vendor/` ainda não tenha sido instalado).
+- `phpmailer/phpmailer` (`^7.0`) — envio de e-mails HTML responsivos com SMTP autenticado e anexo PDF.
+- `dompdf/dompdf` (`^3.1`) — geração de PDF do Relatório Técnico Final de Assistência Técnica (possui fallback automático para visualização HTML pronta para impressão caso `vendor/` ainda não tenha sido instalado).
 - `vlucas/phpdotenv` (`^5.6`) — leitura de `.env` (com loader nativo integrado em `config/Env.php` como fallback zero-dependência).
 
 ---
