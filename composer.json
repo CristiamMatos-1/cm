@@ -3,7 +3,7 @@
     "description": "Sistema modular ITSM, Marketing Digital, Assistência Técnica, Pagamentos Mercado Pago e Agente de Notificações em PHP/MySQL.",
     "type": "project",
     "require": {
-        "php": ">=8.2",
+        "php": ">=8.0",
         "ext-pdo": "*",
         "ext-pdo_mysql": "*",
         "ext-curl": "*",
@@ -28,6 +28,7 @@
     "config": {
         "optimize-autoloader": true,
         "sort-packages": true,
+        "platform-check": false,
         "platform": {
             "php": "8.2.0"
         }
