@@ -18,6 +18,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup PHP & Composer
         uses: shivammathur/setup-php@v2
@@ -41,11 +43,14 @@ jobs:
           DEPLOY_PROTOCOL: ${{ secrets.DEPLOY_PROTOCOL }}
           DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
           SFTP_REMOTE_DIR: ${{ secrets.SFTP_REMOTE_DIR || '/home2/coninfom/public_html/cm' }}
+          REPO_HTTPS_URL: "https://github.com/${{ github.repository }}.git"
         run: |
           if [ -z "$SFTP_HOST" ] || [ -z "$SFTP_USERNAME" ] || [ -z "$SFTP_PASSWORD" ]; then
             echo "Secrets obrigatórios ausentes: SFTP_HOST, SFTP_USERNAME e SFTP_PASSWORD."
             exit 1
           fi
+
+          printf '[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[remote "origin"]\n\turl = %s\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch "main"]\n\tremote = origin\n\tmerge = refs/heads/main\n[branch "novoup"]\n\tremote = origin\n\tmerge = refs/heads/novoup\n' "$REPO_HTTPS_URL" > /tmp/cpanel_clean_git_config
 
           deploy_with_protocol() {
             protocol="$1"
@@ -76,7 +81,25 @@ jobs:
                 --exclude ^storage/uploads/ \
                 . '$SFTP_REMOTE_DIR';
               bye
-            "
+            " || return 1
+
+            echo "Verificando e reparando .git/config remoto (removendo token expirado de execuções antigas)..."
+            lftp -u "$SFTP_USERNAME","$SFTP_PASSWORD" "${protocol}://$SFTP_HOST:$port" -e "
+              set cmd:fail-exit yes;
+              set net:timeout 20;
+              set net:max-retries 1;
+              set sftp:auto-confirm yes;
+              set ssl:verify-certificate no;
+              set ftp:ssl-allow no;
+              set xfer:clobber on;
+              cd '$SFTP_REMOTE_DIR/.git';
+              put /tmp/cpanel_clean_git_config -o config;
+              set cmd:fail-exit no;
+              rm -f config.worktree;
+              rm -f FETCH_HEAD;
+              bye
+            " && echo "OK: .git/config remoto reparado com sucesso para ${REPO_HTTPS_URL} (branches main e novoup)." \
+              || echo "Aviso: pasta .git não encontrada em ${SFTP_REMOTE_DIR} (nada a reparar)."
           }
 
           protocol="$(echo "${DEPLOY_PROTOCOL:-}" | tr '[:upper:]' '[:lower:]')"
