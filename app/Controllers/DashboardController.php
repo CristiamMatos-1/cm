@@ -7,15 +7,7 @@ use app\Models\UserModel;
 class DashboardController extends Controller {
 
     public function __construct() {
-        if (!isset($_SESSION['user_id'])) {
-            $this->redirect('/auth');
-            exit;
-        }
-
-        if ($_SESSION['user_type'] === 'cliente') {
-            $this->redirect('/client');
-            exit;
-        }
+        \Config\AuthMiddleware::requireRoles([\Config\AuthMiddleware::ROLE_ADMIN]);
     }
 
     public function index() {

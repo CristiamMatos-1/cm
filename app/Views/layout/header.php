@@ -48,10 +48,13 @@ $pageTitle = $title ?? 'Dashboard';
                 </div>
             </div>
             <div class="flex items-center space-x-4 shrink-0">
-                <span class="text-sm text-gray-600 hidden sm:block">Olá, <?= htmlspecialchars($_SESSION['user_name'] ?? 'Usuário') ?></span>
-                <a href="<?= BASE_URL ?>/auth/logout" class="text-red-500 hover:text-red-700 font-medium text-sm transition-colors">
-                    <i class="fas fa-sign-out-alt mr-1"></i> Sair
-                </a>
+                <span class="text-sm text-gray-600 hidden sm:block">Olá, <?= \app\Helpers\Security::esc($_SESSION['user_name'] ?? 'Usuário') ?></span>
+                <form action="<?= BASE_URL ?>/auth/logout" method="POST" class="inline">
+                    <input type="hidden" name="csrf_token" value="<?= \app\Helpers\Security::esc(\app\Helpers\Security::generateCsrfToken()) ?>">
+                    <button type="submit" data-no-loading class="text-red-500 hover:text-red-700 font-medium text-sm transition-colors cursor-pointer">
+                        <i class="fas fa-sign-out-alt mr-1"></i> Sair
+                    </button>
+                </form>
             </div>
         </header>
 

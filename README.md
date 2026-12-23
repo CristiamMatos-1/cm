@@ -1,290 +1,126 @@
-# cm
-Helpdesk
+# ITSM Pro — Plataforma Modular (PHP 8 / MySQL)
 
-## Configuração do banco
+Sistema de gestão empresarial modular construído em **PHP 8+ (PDO)** e **MySQL / MariaDB**, compatível com hospedagem compartilhada **cPanel**, reunindo Helpdesk/ITSM, **Projetos de Marketing Digital**, **Assistência Técnica (OS)**, **Pagamentos Pix Banco C6 (OAuth2 + mTLS)** e **Agente Autônomo de Notificações e Cobranças**.
 
-Defina as variáveis de ambiente antes de iniciar a aplicação:
+---
 
-- `DB_HOST` (padrão: `localhost`)
-- `DB_PORT` (padrão: `3306`)
-- `DB_NAME` (obrigatória)
-- `DB_USER` (obrigatória)
-- `DB_PASSWORD` (opcional)
+## 1. Arquitetura Modular de Pastas
 
-## Deploy com GitHub Actions (cPanel FTP/SFTP)
-
-Workflow: `.github/workflows/deploy-cpanel-sftp.yml`
-
-Configure os secrets do repositório:
-
-- `SFTP_HOST`
-- `SFTP_USERNAME`
-- `SFTP_PASSWORD`
-- `DEPLOY_PROTOCOL` (opcional: `sftp` ou `ftp`)
-- `DEPLOY_PORT` (opcional: se vazio usa 22 para SFTP e 21 para FTP)
-
-Compatibilidade com configuração anterior:
-
-- `SFTP_PORT` continua suportado (legado)
-
-Diretório remoto configurado: `/home2/coninfom/public_html/cm`
-
-Observações para evitar erro 404:
-
-- O `.htaccess` da raiz precisa estar publicado.
-- O Apache do cPanel deve estar com `mod_rewrite` habilitado.
-
-## Banco de dados
-
-| Situação | Arquivo | Como usar |
-|---|---|---|
-| Instalação nova (banco vazio) | `database.sql` | phpMyAdmin > selecionar o banco > Importar |
-| Sistema já em produção | `database/migracao_correcao_schema.sql` | **Backup** > phpMyAdmin > selecionar o banco > Importar |
-
-A migração é idempotente (pode rodar mais de uma vez) e não apaga dados. Ela adiciona as colunas de `users` (`permissoes`, `cep`, `logradouro`, `numero`, `complemento`, `bairro`, `cidade`, `estado`, `responsavel_nome`), as colunas v2 de `tickets` e `budgets`, o valor `Servico Avulso` em `tickets.tipo_servico`, e cria as tabelas ausentes (`budget_items`, `avulso_services`, `projetos_software`, `financeiro_contabil`). Orçamentos antigos sem token ganham um token de autorização.
-
-## Deploy pelo cPanel (Git Version Control)
-
-O arquivo `.cpanel.yml` copia o código para `/home2/coninfom/public_html/cm` (sem `.git`, `database/`, `database.sql`, `README.md`, zips e sem tocar em `uploads/`).
-
-1. cPanel > **Git Version Control** > **Manage** no repositório.
-2. Aba **Pull or Deploy** > **Update from Remote** (traz os commits do GitHub).
-3. Na mesma aba, **Deploy HEAD Commit** (executa o `.cpanel.yml`).
-
-Também há o deploy automático por GitHub Actions (`.github/workflows/deploy-cpanel-sftp.yml`) a cada push em `main`.
-
-## Versão 2.0 - Novos Recursos Implementados
-
-### 🎯 Melhorias em Orçamentos
-
-#### Tabela de Orçamentos Melhorada
-```sql
-ALTER TABLE budgets ADD COLUMN data_validade DATE AFTER valor_mao_obra;
-ALTER TABLE budgets ADD COLUMN token_autorizacao VARCHAR(255) UNIQUE AFTER data_validade;
-ALTER TABLE budgets MODIFY status ENUM('pendente', 'aprovado', 'rejeitado', 'expirado') DEFAULT 'pendente';
-ALTER TABLE budgets ADD COLUMN rejeitado_por INT AFTER autorizado_por;
-ALTER TABLE budgets ADD COLUMN data_rejeicao DATETIME AFTER data_autorizacao;
-ALTER TABLE budgets ADD COLUMN motivo_rejeicao TEXT AFTER data_rejeicao;
-ALTER TABLE budgets RENAME COLUMN valor TO valor_total;
+```text
+/
+├── .env.example                       # Template de credenciais (copiar para .env fora do Git)
+├── .htaccess                          # Hardening Apache (bloqueia .env, certs, logs, /modules, /config, /storage, /cron)
+├── composer.json                      # Dependências: PHPMailer, Dompdf e vlucas/phpdotenv
+├── index.php                          # Front Controller (headers HTTP + rotas legadas + rotas /m/<modulo>)
+├── config/
+│   ├── Bootstrap.php                  # Autoload PSR-4, .env, timezone, sessão segura e error_log
+│   ├── Env.php                        # Loader seguro de .env (usa phpdotenv ou fallback nativo)
+│   ├── Database.php                   # Singleton PDO (utf8mb4, prepared statements nativos, transações)
+│   ├── AuthMiddleware.php             # Controle de Acesso RBAC (admin, tecnico, cliente + permissões)
+│   ├── ModuleRegistry.php             # Roteamento modular e menu lateral dinâmico por perfil
+│   ├── ModuleController.php           # Controller base dos módulos (CSRF, JSON AJAX, views)
+│   └── StorageGuard.php               # Upload validado (MIME real + renomeação) e download autenticado
+├── app/                               # Núcleo ITSM legado (100% preservado e endurecido)
+├── modules/
+│   ├── marketing/                     # Propostas, aprovação auditada (IP/UA) e timeline AJAX
+│   ├── assistencia-tecnica/           # OS Notebooks/Desktops, fotos seguras, orçamento e Relatório PDF
+│   ├── financeiro-c6/                 # OAuth2 + mTLS Banco C6, QR Code Pix, Copia e Cola e recorrência
+│   └── agente-notificacoes/           # Varredura de pendências, PHPMailer SMTP, WhatsApp Webhook e cooldown
+├── api/
+│   └── webhooks/
+│       └── c6.php                     # Endpoint dedicado para Webhook do Banco C6 (baixa automática)
+├── cron/
+│   └── agente_pendencias.php          # Script CLI-only (ou X-Cron-Token) para Cron Job do cPanel
+├── storage/                           # Bloqueado pela web (.htaccess)
+│   ├── certs/                         # Certificados mTLS do Banco C6 (.crt e .key)
+│   ├── logs/                          # Logs isolados (php_error.log, cron_agente.log)
+│   └── uploads/                       # Uploads privados (marketing/, assistencia/)
+└── database/
+    ├── migracao_correcao_schema.sql   # Migração v2 (preservada)
+    └── migracao_v3_modulos.sql        # Migração v3 idempotente (correções + 4 módulos)
 ```
 
-#### Nova Tabela de Itens de Orçamento
-```sql
-CREATE TABLE budget_items (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    budget_id INT NOT NULL,
-    tipo ENUM('peca', 'mao_obra', 'servico') NOT NULL,
-    descricao VARCHAR(255) NOT NULL,
-    quantidade INT DEFAULT 1,
-    valor_unitario DECIMAL(10, 2) NOT NULL,
-    subtotal DECIMAL(10, 2) NOT NULL,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    FOREIGN KEY (budget_id) REFERENCES budgets(id) ON DELETE CASCADE
-) ENGINE=InnoDB;
+---
+
+## 2. Segurança Implementada
+
+- **Banco de Dados:** Exclusivamente **PDO** com `PDO::ATTR_EMULATE_PREPARES => false`, *prepared statements* e transações (`beginTransaction`/`commit`/`rollBack` + `SELECT ... FOR UPDATE`) nas operações financeiras, aprovação de propostas/orçamentos e baixa de pagamentos.
+- **Autenticação e Senhas:** `password_hash` / `password_verify` com **Argon2id** (fallback automático para Bcrypt cost 12) e rehash transparente no login, `session_regenerate_id(true)`, rotação de token CSRF, rate limiting de tentativas de login e logout via `POST` com CSRF.
+- **RBAC Estrito:** Separação clara entre `admin`, `tecnico` (com permissões granulares) e `cliente` (com verificação de ownership `cliente_id` em projetos, OS, faturas e arquivos privados).
+- **Proteção contra XSS / CSRF / Header Injection:** Sanitização de saídas via `Security::esc()` (`ENT_QUOTES | ENT_HTML5`), `Security::jsonForScript()`, validação CSRF com `hash_equals` em todos os formulários POST e requisições AJAX, sanitização de cabeçalhos de e-mail e uso de `APP_URL` no `.env` (evitando Host Header Injection).
+- **Proteção de Arquivos e Uploads:** `.htaccess` bloqueia acesso web direto a `.env`, `.git`, `.crt`, `.key`, `.zip`, `.sql`, `.log`, `/app`, `/config`, `/modules`, `/storage`, `/cron`, `/database` e `/vendor`. Uploads privados validam `is_uploaded_file`, extensão, MIME real (`finfo_file`), integridade de imagem (`getimagesize`) e renomeação criptográfica.
+
+---
+
+## 3. Dependências (`composer.json`)
+
+Instale as dependências no servidor (ou gere `vendor/` localmente antes de publicar):
+
+```bash
+composer install --no-dev --optimize-autoloader
 ```
 
-#### Nova Tabela de Serviços Avulsos
-```sql
-CREATE TABLE avulso_services (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    cliente_id INT NOT NULL,
-    descricao TEXT NOT NULL,
-    valor DECIMAL(10, 2) NOT NULL,
-    data_servico DATE NOT NULL,
-    status ENUM('pendente', 'concluido', 'cancelado') DEFAULT 'pendente',
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    FOREIGN KEY (cliente_id) REFERENCES users(id) ON DELETE CASCADE
-) ENGINE=InnoDB;
+Pacotes utilizados:
+- `phpmailer/phpmailer` (`^6.9`) — envio de e-mails HTML responsivos com SMTP autenticado e anexo PDF.
+- `dompdf/dompdf` (`^2.0`) — geração de PDF do Relatório Técnico Final de Assistência Técnica (possui fallback automático para visualização HTML pronta para impressão caso `vendor/` ainda não tenha sido instalado).
+- `vlucas/phpdotenv` (`^5.6`) — leitura de `.env` (com loader nativo integrado em `config/Env.php` como fallback zero-dependência).
+
+---
+
+## 4. Variáveis de Ambiente (`.env`)
+
+Copie `.env.example` para `.env` na raiz da aplicação (ex.: `/home2/coninfom/public_html/cm/.env`) e ajuste as credenciais reais. **Nunca versione o `.env` no Git.**
+
+| Grupo | Variáveis | Descrição |
+| :--- | :--- | :--- |
+| **Aplicação** | `APP_NAME`, `APP_ENV`, `APP_DEBUG`, `APP_URL`, `BASE_URL`, `APP_TIMEZONE` | URL pública (`https://devsolutio.com.br/cm`), subdiretório (`/cm`) e debug (`0` em produção). |
+| **MySQL (PDO)** | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | Credenciais do banco MySQL criado no cPanel. |
+| **SMTP (PHPMailer)** | `SMTP_ENABLED`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_ENCRYPTION`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM_EMAIL`, `SMTP_FROM_NAME` | Servidor SMTP autenticado (ex.: porta `465` com `smtps` ou `587` com `tls`). |
+| **Banco C6 (mTLS)** | `C6_ENV`, `C6_API_BASE_URL`, `C6_TOKEN_URL`, `C6_CLIENT_ID`, `C6_CLIENT_SECRET`, `C6_PIX_KEY`, `C6_CERT_PATH`, `C6_KEY_PATH`, `C6_KEY_PASSPHRASE`, `C6_WEBHOOK_SECRET` | Credenciais OAuth2, chave Pix e caminhos dos certificados `.crt`/`.key` em `storage/certs/`. |
+| **Agente / Cron** | `CRON_SECRET_TOKEN`, `NOTIF_COOLDOWN_HOURS`, `NOTIF_INVOICE_DAYS_BEFORE` | Token de segurança, janela anti-spam (padrão `24`h) e antecedência de aviso de vencimento (`3` dias). |
+| **WhatsApp Webhook** | `WHATSAPP_WEBHOOK_ENABLED`, `WHATSAPP_WEBHOOK_URL`, `WHATSAPP_WEBHOOK_TOKEN` | Opcional: ativa envio multicanal para API/webhook externo de WhatsApp. |
+| **IA (Opcional)** | `GEMINI_API_KEY` | Chave Google Gemini para triagem técnica de chamados. |
+
+> **Certificados Banco C6:** Envie `c6_client.crt` e `c6_client.key` via Gerenciador de Arquivos/SFTP do cPanel para `storage/certs/` com permissão `0600`. Essa pasta é protegida contra acesso HTTP pelo `.htaccess`.
+
+---
+
+## 5. Atualização do Banco de Dados (MySQL / cPanel)
+
+| Cenário | Arquivo SQL | Como aplicar |
+| :--- | :--- | :--- |
+| **Banco já em produção (Recomendado)** | `database/migracao_v3_modulos.sql` | 1. Faça **Backup** no phpMyAdmin (`Exportar > Rápido > SQL`).<br>2. Selecione o banco do sistema.<br>3. Aba **Importar** > envie `database/migracao_v3_modulos.sql`. |
+| **Instalação do zero** | `database.sql` + `database/migracao_v3_modulos.sql` | Importe primeiro `database.sql` e em seguida `database/migracao_v3_modulos.sql`. |
+
+O script `database/migracao_v3_modulos.sql` é **100% idempotente** (não apaga nem sobrescreve dados existentes). Ele corrige colunas ausentes em tabelas legadas (`contracts.status`, `companies.telefone/email_contato/endereco_completo`, `financeiro_contabil.status`) e cria todas as tabelas dos 4 módulos com chaves estrangeiras, índices e `created_at`/`updated_at`.
+
+---
+
+## 6. Rotas dos Novos Módulos e Webhook
+
+- **Marketing Digital:** `/m/marketing` (admin e cliente) · Aprovação pública: `/m/marketing/proposta/{token}`
+- **Assistência Técnica (OS):** `/m/assistencia-tecnica` (admin, técnico e cliente) · Aprovação pública: `/m/assistencia-tecnica/aprovar/{token}` · Relatório HTML/PDF: `/m/assistencia-tecnica/relatorio/{id}` e `/m/assistencia-tecnica/relatorioPdf/{id}`
+- **Pagamentos Banco C6:** `/m/financeiro-c6` (admin, técnico financeiro e cliente) · Tela Pix QR Code: `/m/financeiro-c6/pagar/{id}`
+- **Webhook Banco C6:** `POST https://devsolutio.com.br/cm/api/webhooks/c6.php` (configure `X-Webhook-Token` ou assinatura HMAC `X-C6-Signature` com o valor de `C6_WEBHOOK_SECRET`)
+- **Agente de Notificações:** `/m/agente-notificacoes` (somente admin)
+
+---
+
+## 7. Configuração do Cron Job no cPanel / Servidor Linux
+
+No **cPanel > Trabalhos Cron (Cron Jobs)**, cadastre a execução horária (ou a cada 30 minutos) do script CLI:
+
+- **Agendamento (a cada 1 hora):** `0 * * * *`
+- **Comando exato (ajuste o caminho se o usuário cPanel for diferente):**
+
+```bash
+/usr/local/bin/php /home2/coninfom/public_html/cm/cron/agente_pendencias.php >> /home2/coninfom/public_html/cm/storage/logs/cron_agente.log 2>&1
 ```
 
-### 📊 Dashboard Estatístico
+*(Caso o seu servidor cPanel utilize o diretório `/home/devsolutiocom/public_html/cm`, substitua `/home2/coninfom` pelo caminho da sua conta no cPanel.)*
 
-- **Nova página de dashboard** em `/admin/dashboard`
-- **Gráficos interativos** com Chart.js
-- **KPIs principais**: Chamados, Orçamentos, Serviços Avulsos, Clientes
-- **Resumo Financeiro**: Total de receitas, contratos, notas fiscais
-- **Atividades Recentes**: Chamados, orçamentos e aprovações pendentes
-- **Estatísticas por Status**: Visualização de orçamentos por status
+---
 
-### 💰 Orçamentos com Aprovação via WhatsApp
+## 8. Deploy Seguro (cPanel Git e GitHub Actions)
 
-**Funcionalidades:**
-- Cada orçamento recebe um **token de autorização único**
-- **Link de impressão** com logo e dados da empresa
-- **Envio via WhatsApp** com link direto de aprovação/rejeição
-- **Data de validade** com expiração automática
-- **Reativação manual** pelo administrador se necessário
-
-**Endpoints:**
-- `GET /admin/dashboard` - Visualizar dashboard
-- `GET /admin/imprimirOrcamentoNovo/{id}` - Imprimir orçamento (novo formato com itens)
-- `POST /admin/adicionarItemOrcamento` - Adicionar item ao orçamento
-- `POST /admin/removerItemOrcamento/{item_id}` - Remover item do orçamento (CSRF)
-- `GET /admin/enviarWhatsAppOrcamento/{id}` - Gerar link WhatsApp e redirecionar
-- `POST /admin/aprovarOrcamento/{id}` / `POST /admin/rejeitarOrcamento/{id}` - Decisão do admin (AJAX JSON, CSRF, justificativa opcional/obrigatória na rejeição)
-- `POST /client/responderOrcamento/{id}` - Decisão do cliente logado
-- `POST /admin/reativarOrcamento/{id}` - Reativar orçamento expirado
-- `POST /admin/excluirOrcamento/{id}` - Excluir orçamento (admin, bloqueado se aprovado)
-- `GET /auth/autorizarOrcamento/{token}` - Página de autorização via link
-- `POST /auth/aprovarOrcamento` - Aprovar orçamento via link
-- `POST /auth/rejeitarOrcamento` - Rejeitar orçamento via link
-
-### 📋 Gerenciamento de Serviços Avulsos
-
-**Endpoints:**
-- `GET /admin/servicosAvulsos` - Listar serviços avulsos
-- `GET /admin/novoServicoAvulso` - Formulário novo serviço
-- `POST /admin/salvarServicoAvulsoNovo` - Salvar novo serviço
-- `GET /admin/editarServicoAvulso/{id}` - Editar serviço
-- `POST /admin/salvarEdicaoServicoAvulso/{id}` - Salvar edição
-- `POST /admin/excluirServicoAvulso/{id}` - Excluir serviço (CSRF)
-
-> Ações destrutivas (`excluir*`, `enviarEmail*`, `assumirChamado`, `analisarIA`) agora exigem POST com `csrf_token`.
-
-### ✅ Fluxo de Aprovação/Rejeição
-
-- Decisão transacional (`SELECT ... FOR UPDATE` + `UPDATE ... WHERE status='pendente'`); orçamentos já finalizados retornam HTTP 409.
-- Registra `data_aprovacao`/`data_rejeicao`, usuário e motivo.
-- Resposta JSON em requisições AJAX (`X-Requested-With`); a listagem atualiza badge, contadores e filtros em tempo real (`assets/js/budgets.js`, `assets/js/ui.js`).
-- Badges: verde = aprovado, vermelho = rejeitado, amarelo = pendente, cinza = expirado.
-- Defina `APP_DEBUG=1` no ambiente para exibir erros PHP (desligado por padrão).
-
-### 🔒 Segurança e Validação
-
-- **Tokens únicos por orçamento**: `bin2hex(random_bytes(32))`
-- **Validação de expiração**: Status automático 'expirado' para orçamentos vencidos
-- **Sanitização de entrada**: Todos os formulários usam `Security::sanitizeInput()`
-- **CSRF Protection**: Todos os formulários possuem token CSRF
-- **Autorização sem login**: Clientes podem aprovar/rejeitar via link seguro
-
-### 📝 Novos Modelos
-
-**DashboardModel.php**
-- `getTicketStats()` - Estatísticas de chamados por status
-- `getBudgetStats()` - Estatísticas de orçamentos
-- `getAvulsoServiceStats()` - Estatísticas de serviços avulsos
-- `getClientStats()` - Total de clientes cadastrados
-- `getFinancialSummary()` - Resumo financeiro
-- `getTicketsByClientChart()` - Dados para gráfico de chamados por cliente
-- `getBudgetsByStatusChart()` - Dados para gráfico de status de orçamentos
-- `getPendingApprovals()` - Orçamentos aguardando aprovação
-
-**AvulsoServiceModel.php**
-- CRUD completo para serviços avulsos
-- Filtro por cliente
-- Controle de status (pendente, concluído, cancelado)
-
-### 🔄 Melhorias no OrcamentoModel
-
-- Suporte a **itens separados** (peças, mão de obra, serviços)
-- Cálculo **automático de totais**
-- **Tokens de autorização** únicos por orçamento
-- **Gestão de validade** com auto-expiração
-- **Rejeição com motivo**
-
-### 🎨 Novos Controladores
-
-**DashboardController.php**
-- Centraliza lógica de agregação de dados
-- Atualiza status de orçamentos expirados automaticamente
-
-**Extensões no AdminController**
-- Métodos para gerenciar itens de orçamento
-- Impressão com novo layout
-- Integração com WhatsApp
-- Gerenciamento completo de serviços avulsos
-
-**Extensões no AuthController**
-- Autorização segura via token
-- Aprovação/Rejeição sem login
-
-### 📄 Novas Views
-
-- `admin/dashboard.php` - Dashboard com gráficos e KPIs
-- `admin/imprimir_orcamento.php` - Impressão profissional com logo da empresa
-- `auth/autorizar_orcamento.php` - Página de autorização via link
-- `auth/sucesso.php` - Confirmação de sucesso
-- `auth/erro.php` - Página de erro
-
-### 📱 Integração WhatsApp
-
-**Fluxo:**
-1. Admin clica "Enviar WhatsApp"
-2. Sistema gera link único com token
-3. Link é compartilhado via WhatsApp.com
-4. Cliente abre link seguro (sem necessidade de login)
-5. Cliente aprova/rejeita com motivo opcional
-6. Sistema registra resposta automaticamente
-
-### ⚙️ Instalação / Atualização
-
-**Passo 1:** Execute as migrations SQL no phpMyAdmin:
-
-```sql
--- Se a tabela budgets ainda não existir (antes da v2.0)
-CREATE TABLE budgets (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    cliente_id INT NOT NULL,
-    ticket_id INT,
-    titulo VARCHAR(150) NOT NULL,
-    descricao TEXT NOT NULL,
-    valor_total DECIMAL(10, 2) NOT NULL DEFAULT 0,
-    valor_pecas DECIMAL(10, 2) DEFAULT NULL,
-    valor_mao_obra DECIMAL(10, 2) DEFAULT NULL,
-    data_validade DATE,
-    status ENUM('pendente', 'aprovado', 'rejeitado', 'expirado') DEFAULT 'pendente',
-    token_autorizacao VARCHAR(255) UNIQUE,
-    autorizado_por INT,
-    data_autorizacao DATETIME,
-    rejeitado_por INT,
-    data_rejeicao DATETIME,
-    motivo_rejeicao TEXT,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    FOREIGN KEY (cliente_id) REFERENCES users(id) ON DELETE CASCADE,
-    FOREIGN KEY (ticket_id) REFERENCES tickets(id) ON DELETE SET NULL,
-    FOREIGN KEY (autorizado_por) REFERENCES users(id) ON DELETE SET NULL,
-    FOREIGN KEY (rejeitado_por) REFERENCES users(id) ON DELETE SET NULL
-) ENGINE=InnoDB;
-
-CREATE TABLE budget_items (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    budget_id INT NOT NULL,
-    tipo ENUM('peca', 'mao_obra', 'servico') NOT NULL,
-    descricao VARCHAR(255) NOT NULL,
-    quantidade INT DEFAULT 1,
-    valor_unitario DECIMAL(10, 2) NOT NULL,
-    subtotal DECIMAL(10, 2) NOT NULL,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    FOREIGN KEY (budget_id) REFERENCES budgets(id) ON DELETE CASCADE
-) ENGINE=InnoDB;
-
-CREATE TABLE avulso_services (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    cliente_id INT NOT NULL,
-    descricao TEXT NOT NULL,
-    valor DECIMAL(10, 2) NOT NULL,
-    data_servico DATE NOT NULL,
-    status ENUM('pendente', 'concluido', 'cancelado') DEFAULT 'pendente',
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    FOREIGN KEY (cliente_id) REFERENCES users(id) ON DELETE CASCADE
-) ENGINE=InnoDB;
-```
-
-**Passo 2:** Fazer deploy do código
-
-**Passo 3:** Acessar `/admin/dashboard` para visualizar o novo painel
-
-### 🚀 Próximas Melhorias
-
-- [ ] Relatórios de orçamentos por período
-- [ ] Integração com e-mail para notificações automáticas
-- [ ] Histórico de alterações de orçamentos
-- [ ] Backup automático de documentos
-- [ ] Controle de acesso granular para orçamentos
-- [ ] Compartilhamento de orçamentos entre usuários
-
+Tanto `.cpanel.yml` quanto `.github/workflows/deploy-cpanel-sftp.yml` foram atualizados para **preservar** `.env`, `uploads/`, `storage/certs/`, `storage/logs/`, `storage/uploads/` e `vendor/` no servidor remoto durante cada deploy.

@@ -1,0 +1,29 @@
+# Segredos e ambiente
+.env
+.env.*
+!.env.example
+
+# Dependências
+/vendor/
+
+# Certificados, chaves e logs
+storage/certs/*
+!storage/certs/.gitkeep
+storage/logs/*
+!storage/logs/.gitkeep
+storage/uploads/*
+!storage/uploads/.gitkeep
+*.crt
+*.key
+*.pem
+*.p12
+*.pfx
+*.log
+error_log
+
+# Arquivos temporários e backups
+*.zip
+*.tar.gz
+*.bak
+.DS_Store
+Thumbs.db

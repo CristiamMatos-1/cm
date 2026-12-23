@@ -32,11 +32,11 @@ class UploadHelper {
             mkdir($uploadDir, 0755, true);
         }
 
-        if ($file['error'] !== UPLOAD_ERR_OK) {
+        if ($file['error'] !== UPLOAD_ERR_OK || !is_uploaded_file((string)($file['tmp_name'] ?? ''))) {
             return ['error' => "Erro no upload do arquivo."];
         }
 
-        if ($file['size'] > self::$maxSize) {
+        if ($file['size'] <= 0 || $file['size'] > self::$maxSize) {
             return ['error' => "Arquivo excede o limite de 20MB."];
         }
 
@@ -44,7 +44,7 @@ class UploadHelper {
         $mimeType = finfo_file($finfo, $file['tmp_name']);
         finfo_close($finfo);
 
-        if (!in_array($mimeType, self::$allowedDocTypes)) {
+        if (!in_array($mimeType, self::$allowedDocTypes, true)) {
             return ['error' => "Apenas arquivos PDF ou XML são permitidos."];
         }
 
@@ -52,6 +52,7 @@ class UploadHelper {
         $destination = $uploadDir . $safeName;
 
         if (move_uploaded_file($file['tmp_name'], $destination)) {
+            @chmod($destination, 0644);
             return ['success' => 'uploads/invoices/' . $safeName];
         }
 
@@ -74,29 +75,41 @@ class UploadHelper {
         $fileArray = self::reArrayFiles($files);
 
         foreach ($fileArray as $file) {
+            $safeOriginalName = Security::esc(basename((string)($file['name'] ?? 'arquivo')));
+
             if ($file['error'] !== UPLOAD_ERR_OK) {
                 if ($file['error'] !== UPLOAD_ERR_NO_FILE) {
-                    $errors[] = "Erro no upload do arquivo " . $file['name'];
+                    $errors[] = "Erro no upload do arquivo " . $safeOriginalName;
                 }
                 continue;
             }
 
-            // Valida tamanho
-            if ($file['size'] > self::$maxSize) {
-                $errors[] = "Arquivo " . $file['name'] . " excede o limite de 20MB.";
+            if (!is_uploaded_file((string)($file['tmp_name'] ?? ''))) {
+                $errors[] = "Arquivo inválido: " . $safeOriginalName;
                 continue;
             }
 
-            // Valida Mime Type
+            // Valida tamanho
+            if ($file['size'] <= 0 || $file['size'] > self::$maxSize) {
+                $errors[] = "Arquivo " . $safeOriginalName . " excede o limite de 20MB.";
+                continue;
+            }
+
+            // Valida Mime Type real
             $finfo = finfo_open(FILEINFO_MIME_TYPE);
             $mimeType = finfo_file($finfo, $file['tmp_name']);
             finfo_close($finfo);
 
-            $isImage = in_array($mimeType, self::$allowedImageTypes);
-            $isVideo = in_array($mimeType, self::$allowedVideoTypes);
+            $isImage = in_array($mimeType, self::$allowedImageTypes, true);
+            $isVideo = in_array($mimeType, self::$allowedVideoTypes, true);
 
             if (!$isImage && !$isVideo) {
-                $errors[] = "Arquivo " . $file['name'] . " possui formato não suportado.";
+                $errors[] = "Arquivo " . $safeOriginalName . " possui formato não suportado.";
+                continue;
+            }
+
+            if ($isImage && @getimagesize($file['tmp_name']) === false) {
+                $errors[] = "Arquivo " . $safeOriginalName . " não é uma imagem válida.";
                 continue;
             }
 
@@ -105,12 +118,13 @@ class UploadHelper {
             $destination = $uploadDir . $safeName;
 
             if (move_uploaded_file($file['tmp_name'], $destination)) {
+                @chmod($destination, 0644);
                 $savedFiles[] = [
                     'url' => 'uploads/tickets/' . $safeName,
                     'tipo' => $isImage ? 'imagem' : 'video'
                 ];
             } else {
-                $errors[] = "Falha ao salvar o arquivo " . $file['name'];
+                $errors[] = "Falha ao salvar o arquivo " . $safeOriginalName;
             }
         }
 

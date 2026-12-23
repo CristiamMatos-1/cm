@@ -1,52 +1,26 @@
 <?php
 /**
- * Ponto de entrada da aplicação (Front Controller)
+ * Front Controller principal (Rotas Legadas + Arquitetura Modular /m/<modulo>)
  */
+require_once __DIR__ . '/config/Bootstrap.php';
 
+use Config\Bootstrap;
+use Config\ModuleRegistry;
+
+Bootstrap::init(__DIR__, true);
+
+// Headers de segurança HTTP
 $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
     || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
-
-// 1. Configurações de Segurança de Sessão (Mitigação de Session Hijacking e Fixation)
-ini_set('session.cookie_httponly', 1);
-ini_set('session.use_only_cookies', 1);
-ini_set('session.use_strict_mode', 1);
-ini_set('session.cookie_samesite', 'Lax');
-if ($isHttps) {
-    ini_set('session.cookie_secure', 1);
-}
-
-session_name('ITSM_SESSION');
-session_start();
-
-// 2. Configurações Globais
-define('BASE_URL', '/cm');
-define('APP_PATH', __DIR__ . '/app');
-
-// Erros só são exibidos com APP_DEBUG=1 no ambiente; em produção vão para o log.
-$appDebug = getenv('APP_DEBUG') === '1';
-define('APP_DEBUG', $appDebug);
-ini_set('display_errors', $appDebug ? '1' : '0');
-ini_set('display_startup_errors', $appDebug ? '1' : '0');
-ini_set('log_errors', '1');
-error_reporting(E_ALL);
 
 header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: SAMEORIGIN');
 header('Referrer-Policy: strict-origin-when-cross-origin');
-
-// 3. Autoload simples para as classes MVC
-spl_autoload_register(function ($class) {
-    if (!preg_match('/^app(\\\\[A-Za-z0-9_]+)+$/', $class)) {
-        return;
-    }
-    $file = __DIR__ . '/' . str_replace('\\', '/', $class) . '.php';
-    if (is_file($file)) {
-        require_once $file;
-    }
-});
-
-// 4. Inclusão de Helpers
-require_once APP_PATH . '/Helpers/Security.php';
+header('Permissions-Policy: geolocation=(), microphone=(), camera=()');
+header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; font-src 'self' data: https://cdnjs.cloudflare.com; img-src 'self' data: blob: https:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'");
+if ($isHttps) {
+    header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
+}
 
 function renderHttpError(int $code, string $message): void
 {
@@ -61,8 +35,8 @@ function renderHttpError(int $code, string $message): void
         return;
     }
 
-    $safe = htmlspecialchars($message, ENT_QUOTES, 'UTF-8');
-    $home = htmlspecialchars(BASE_URL . '/', ENT_QUOTES, 'UTF-8');
+    $safe = htmlspecialchars($message, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    $home = htmlspecialchars(BASE_URL . '/', ENT_QUOTES | ENT_HTML5, 'UTF-8');
     echo "<!DOCTYPE html><html lang='pt-BR'><head><meta charset='UTF-8'>"
         . "<meta name='viewport' content='width=device-width, initial-scale=1.0'>"
         . "<title>{$code} - ITSM</title>"
@@ -72,23 +46,8 @@ function renderHttpError(int $code, string $message): void
         . "<body><div class='c'><h1>{$code}</h1><p>{$safe}</p><a href='{$home}'>Voltar ao início</a></div></body></html>";
 }
 
-// 5. Roteador Básico
-$url = isset($_GET['url']) ? trim((string)$_GET['url'], '/') : '';
-$urlParts = $url === '' ? [] : explode('/', $url);
-
-$controllerSlug = $urlParts[0] ?? '';
-$actionName = $urlParts[1] ?? 'index';
-
-if (($controllerSlug !== '' && !preg_match('/^[A-Za-z][A-Za-z0-9_]*$/', $controllerSlug))
-    || !preg_match('/^[A-Za-z][A-Za-z0-9_]*$/', $actionName)) {
-    renderHttpError(404, 'Página não encontrada.');
-    exit;
-}
-
-$controllerName = $controllerSlug !== '' ? ucfirst($controllerSlug) . 'Controller' : 'AuthController';
-$controllerClass = "app\\Controllers\\" . $controllerName;
-
-try {
+function dispatchController(string $controllerClass, string $actionName, array $params): void
+{
     if (!class_exists($controllerClass) || (new ReflectionClass($controllerClass))->isAbstract()) {
         renderHttpError(404, 'Página não encontrada.');
         exit;
@@ -97,7 +56,7 @@ try {
     $controller = new $controllerClass();
 
     $isPublicAction = false;
-    if (method_exists($controller, $actionName) && $actionName[0] !== '_') {
+    if (method_exists($controller, $actionName) && $actionName !== '' && $actionName[0] !== '_') {
         $method = new ReflectionMethod($controller, $actionName);
         $isPublicAction = $method->isPublic() && !$method->isStatic() && !$method->isConstructor();
     }
@@ -107,7 +66,6 @@ try {
         exit;
     }
 
-    $params = array_slice($urlParts, 2);
     $required = $method->getNumberOfRequiredParameters();
     if (count($params) < $required || count($params) > $method->getNumberOfParameters()) {
         renderHttpError(404, 'Página não encontrada.');
@@ -115,6 +73,50 @@ try {
     }
 
     $method->invokeArgs($controller, array_map('urldecode', $params));
+}
+
+// Roteador (Modular /m/<modulo>/<acao>/<params...> e Legado /<controller>/<acao>/<params...>)
+$url = isset($_GET['url']) ? trim((string)$_GET['url'], '/') : '';
+$urlParts = $url === '' ? [] : explode('/', $url);
+
+try {
+    // Rotas modulares: /m/<slug-modulo>/<acao>/<params...>
+    if (($urlParts[0] ?? '') === 'm') {
+        $moduleSlug = $urlParts[1] ?? '';
+        $actionName = $urlParts[2] ?? 'index';
+        $params = array_slice($urlParts, 3);
+
+        if (!preg_match('/^[a-z0-9\-]+$/', $moduleSlug) || !preg_match('/^[A-Za-z][A-Za-z0-9_]*$/', $actionName)) {
+            renderHttpError(404, 'Módulo ou ação não encontrados.');
+            exit;
+        }
+
+        $controllerClass = ModuleRegistry::resolveController($moduleSlug);
+        if ($controllerClass === null) {
+            renderHttpError(404, 'Módulo não encontrado.');
+            exit;
+        }
+
+        \Config\SchemaMigrator::ensureIfNeeded();
+        dispatchController($controllerClass, $actionName, $params);
+        exit;
+    }
+
+    // Rotas legadas preservadas 100% compatíveis com produção
+    $controllerSlug = $urlParts[0] ?? '';
+    $actionName = $urlParts[1] ?? 'index';
+    $params = array_slice($urlParts, 2);
+
+    if (($controllerSlug !== '' && !preg_match('/^[A-Za-z][A-Za-z0-9_]*$/', $controllerSlug))
+        || !preg_match('/^[A-Za-z][A-Za-z0-9_]*$/', $actionName)) {
+        renderHttpError(404, 'Página não encontrada.');
+        exit;
+    }
+
+    $controllerName = $controllerSlug !== '' ? ucfirst($controllerSlug) . 'Controller' : 'AuthController';
+    $controllerClass = 'app\\Controllers\\' . $controllerName;
+
+    dispatchController($controllerClass, $actionName, $params);
 } catch (Throwable $e) {
     error_log('Erro não tratado: ' . $e->getMessage() . ' em ' . $e->getFile() . ':' . $e->getLine());
     $message = APP_DEBUG ? $e->getMessage() : 'Ocorreu um erro inesperado. Tente novamente em instantes.';

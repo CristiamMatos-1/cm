@@ -109,26 +109,29 @@ class ClientController extends Controller {
         $chamadoModel = new ChamadoModel();
         $chamado = $chamadoModel->getById($id);
 
-        if ($chamado && $chamado['cliente_id'] == $_SESSION['user_id']) {
-            if ($acao === 'aprovar') {
-                $dados = [
-                    'tecnico_id' => $chamado['tecnico_id'] ?? null,
-                    'programador_id' => $chamado['programador_id'] ?? null,
-                    'engenheiro_id' => $chamado['engenheiro_id'] ?? null,
-                    'status' => 'em_execucao',
-                    'relatorio_final' => $chamado['relatorio_final'] ?? '',
-                    'valor_pecas' => $chamado['valor_pecas'] ?? 0,
-                    'valor_mao_obra' => $chamado['valor_mao_obra'] ?? 0,
-                    'valor_servico' => $chamado['valor_servico'] ?? 0,
-                    'forma_pagamento' => $chamado['forma_pagamento'] ?? null,
-                    'autorizado_por' => 'sistema_cliente',
-                    'data_autorizacao' => date('Y-m-d H:i:s')
-                ];
-                $chamadoModel->atualizarChamadoAdmin($id, $dados);
+        if ($chamado && (int)$chamado['cliente_id'] === (int)$_SESSION['user_id']) {
+            if ($acao === 'aprovar' && in_array($chamado['status'], ['aberto', 'andamento', 'em_analise'], true)) {
+                \Config\Database::transaction(function () use ($chamadoModel, $id, $chamado) {
+                    $dados = [
+                        'tecnico_id' => $chamado['tecnico_id'] ?? null,
+                        'programador_id' => $chamado['programador_id'] ?? null,
+                        'engenheiro_id' => $chamado['engenheiro_id'] ?? null,
+                        'status' => 'em_execucao',
+                        'relatorio_final' => $chamado['relatorio_final'] ?? '',
+                        'valor_pecas' => $chamado['valor_pecas'] ?? 0,
+                        'valor_mao_obra' => $chamado['valor_mao_obra'] ?? 0,
+                        'valor_servico' => $chamado['valor_servico'] ?? 0,
+                        'forma_pagamento' => $chamado['forma_pagamento'] ?? null,
+                        'autorizado_por' => 'sistema_cliente',
+                        'data_autorizacao' => date('Y-m-d H:i:s')
+                    ];
+                    $chamadoModel->atualizarChamadoAdmin($id, $dados);
+                });
+                $this->flash('success', 'Serviço autorizado com sucesso.');
             }
         }
 
-        $this->redirect('/client/verChamado/' . $id);
+        $this->redirect('/client/verChamado/' . (int)$id);
     }
 
     public function novoChamado() {

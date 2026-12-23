@@ -149,8 +149,7 @@ class AdminController extends Controller {
         $chamado = $chamadoModel->getById($id);
 
         if ($chamado && !empty($chamado['cliente_email'])) {
-            $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-            $link = $scheme . "://" . $_SERVER['HTTP_HOST'] . BASE_URL . "/client/verChamado/" . (int)$id;
+            $link = \Config\Env::appUrl('client/verChamado/' . (int)$id);
             $mensagem = "<p>Um novo serviço/chamado foi registrado e atualizado para você.</p>";
             $mensagem .= "<p>Você pode visualizar o Escopo, Valores e <strong>Autorizar a Execução</strong> acessando o link abaixo:</p>";
             $mensagem .= "<p><a href='" . htmlspecialchars($link, ENT_QUOTES, 'UTF-8') . "' style='display:inline-block; padding:10px 20px; background-color:#1e3a8a; color:#fff; text-decoration:none; border-radius:5px;'>Visualizar e Autorizar Serviço</a></p>";
@@ -444,8 +443,7 @@ class AdminController extends Controller {
             $this->redirect('/admin/editarOrcamento/' . (int)$id);
         }
 
-        $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-        $link = $scheme . "://" . $_SERVER['HTTP_HOST'] . BASE_URL . "/auth/autorizarOrcamento/" . rawurlencode($orcamento['token_autorizacao']);
+        $link = \Config\Env::appUrl('auth/autorizarOrcamento/' . rawurlencode($orcamento['token_autorizacao']));
         $mensagem = "<p>Uma nova proposta comercial / orçamento foi registrada para você.</p>";
         $mensagem .= "<p>Você pode visualizar o Escopo, Valores e <strong>Aprovar ou Rejeitar</strong> o orçamento acessando o link abaixo:</p>";
         $mensagem .= "<p><a href='" . htmlspecialchars($link, ENT_QUOTES, 'UTF-8') . "' style='display:inline-block; padding:10px 20px; background-color:#1e3a8a; color:#fff; text-decoration:none; border-radius:5px;'>Visualizar e Responder Orçamento</a></p>";
@@ -581,14 +579,16 @@ class AdminController extends Controller {
         ];
 
         if (!in_array($dados['perfil'], self::PERFIS_FUNCIONARIO, true)) {
-            die("ERRO: Perfil inválido.");
+            $this->flash('error', 'Perfil inválido.');
+            $this->redirect('/admin/novoUsuario');
         }
 
         $senha = $_POST['senha'] ?? '';
         if (strlen($senha) < 8) {
-            die("ERRO: A senha deve ter pelo menos 8 caracteres.");
+            $this->flash('error', 'A senha deve ter pelo menos 8 caracteres.');
+            $this->redirect('/admin/novoUsuario');
         }
-        $dados['senha_hash'] = password_hash($senha, PASSWORD_BCRYPT, ['cost' => 12]);
+        $dados['senha_hash'] = Security::hashPassword($senha);
 
         $dados['permissoes'] = $this->sanitizePermissoes($_POST['permissoes'] ?? []);
 
@@ -596,18 +596,22 @@ class AdminController extends Controller {
         
         // Verifica se o CPF já existe ANTES de tentar cadastrar
         if ($userModel->getUserByCpfCnpj($dados['cpf_cnpj'])) {
-            die("ERRO: Este CPF ou CNPJ (" . htmlspecialchars($dados['cpf_cnpj'], ENT_QUOTES, 'UTF-8') . ") já está cadastrado no sistema para outro usuário. Por favor, volte e use um CPF diferente.");
+            $this->flash('error', 'Este CPF ou CNPJ já está cadastrado para outro usuário.');
+            $this->redirect('/admin/novoUsuario');
         }
 
         // Verifica se o E-mail já existe ANTES de tentar cadastrar
         if (!empty($dados['email']) && $userModel->getUserByEmail($dados['email'])) {
-            die("ERRO: O E-mail (" . htmlspecialchars($dados['email'], ENT_QUOTES, 'UTF-8') . ") já está cadastrado no sistema. Não é permitido usar o mesmo e-mail para contas diferentes. Por favor, volte e use um e-mail diferente.");
+            $this->flash('error', 'Este e-mail já está cadastrado no sistema.');
+            $this->redirect('/admin/novoUsuario');
         }
         
         if (!$userModel->createUserByAdmin($dados)) {
-            die("Erro crítico ao tentar salvar o usuário no banco de dados. Verifique as configurações das colunas ou se faltou algum campo.");
+            $this->flash('error', 'Não foi possível salvar o usuário. Verifique os dados e tente novamente.');
+            $this->redirect('/admin/novoUsuario');
         }
 
+        $this->flash('success', 'Usuário criado com sucesso.');
         $this->redirect('/admin/usuarios');
     }
 
@@ -646,20 +650,23 @@ class AdminController extends Controller {
         ];
 
         if (!in_array($dados['perfil'], self::PERFIS_FUNCIONARIO, true)) {
-            die("ERRO: Perfil inválido.");
+            $this->flash('error', 'Perfil inválido.');
+            $this->redirect('/admin/editarUsuario/' . (int)$id);
         }
 
         // Evita que o único administrador logado se rebaixe e perca o acesso.
-        if ($id == $_SESSION['user_id'] && $dados['perfil'] !== 'admin' && $_SESSION['user_type'] === 'admin') {
-            die("ERRO: Você não pode remover seu próprio perfil de administrador.");
+        if ((int)$id === (int)$_SESSION['user_id'] && $dados['perfil'] !== 'admin' && $_SESSION['user_type'] === 'admin') {
+            $this->flash('error', 'Você não pode remover seu próprio perfil de administrador.');
+            $this->redirect('/admin/editarUsuario/' . (int)$id);
         }
 
         // Se preencheu a senha, gera o hash novo. Se não preencheu, ignora e mantém a atual.
         if (!empty($_POST['senha'])) {
             if (strlen($_POST['senha']) < 8) {
-                die("ERRO: A senha deve ter pelo menos 8 caracteres.");
+                $this->flash('error', 'A senha deve ter pelo menos 8 caracteres.');
+                $this->redirect('/admin/editarUsuario/' . (int)$id);
             }
-            $dados['senha_hash'] = password_hash($_POST['senha'], PASSWORD_BCRYPT, ['cost' => 12]);
+            $dados['senha_hash'] = Security::hashPassword($_POST['senha']);
         } else {
             $dados['senha_hash'] = null;
         }
@@ -676,11 +683,13 @@ class AdminController extends Controller {
         // Verifica duplicidade de E-mail se estiver mudando o e-mail
         if (!empty($dados['email']) && $dados['email'] !== $usuarioAtual['email']) {
             if ($userModel->getUserByEmail($dados['email'])) {
-                die("ERRO: O E-mail (" . htmlspecialchars($dados['email'], ENT_QUOTES, 'UTF-8') . ") já está cadastrado no sistema.");
+                $this->flash('error', 'Este e-mail já está cadastrado no sistema.');
+                $this->redirect('/admin/editarUsuario/' . (int)$id);
             }
         }
 
         $userModel->updateUsuario($id, $dados);
+        $this->flash('success', 'Usuário atualizado com sucesso.');
 
         $this->redirect('/admin/usuarios');
     }
@@ -893,11 +902,18 @@ class AdminController extends Controller {
         $this->requirePost();
         
         $status = $_POST['status'] ?? 'pendente';
+        if (!in_array($status, ['pendente', 'pago', 'cancelado'], true)) {
+            $this->flash('error', 'Status financeiro inválido.');
+            $this->redirect('/admin/contabil');
+        }
         $data_pagamento = ($status === 'pago') ? date('Y-m-d') : null;
 
-        $contabilModel = new ContabilModel();
-        $contabilModel->atualizarStatus($id, $status, $data_pagamento);
+        \Config\Database::transaction(function () use ($id, $status, $data_pagamento) {
+            $contabilModel = new ContabilModel();
+            $contabilModel->atualizarStatus((int)$id, $status, $data_pagamento);
+        });
 
+        $this->flash('success', 'Status do lançamento atualizado.');
         $this->redirect('/admin/contabil');
     }
 
@@ -1189,8 +1205,7 @@ class AdminController extends Controller {
             return;
         }
 
-        $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-        $approval_link = $scheme . "://" . $_SERVER['HTTP_HOST'] . BASE_URL . '/auth/autorizarOrcamento/' . rawurlencode($budget['token_autorizacao']);
+        $approval_link = \Config\Env::appUrl('auth/autorizarOrcamento/' . rawurlencode($budget['token_autorizacao']));
 
         $mensagem = "Olá " . $budget['cliente_nome'] . ",\n\n";
         $mensagem .= "Seu orçamento #" . (int)$id . " - *" . $budget['titulo'] . "* foi gerado.\n\n";

@@ -1,0 +1,363 @@
+<?php
+declare(strict_types=1);
+
+namespace Modules\AssistenciaTecnica\Controllers;
+
+use app\Helpers\MailHelper;
+use app\Helpers\Security;
+use Config\AuthMiddleware;
+use Config\Env;
+use Config\ModuleController;
+use Config\StorageGuard;
+use Modules\AssistenciaTecnica\Repositories\OrdemServicoRepository;
+use Modules\AssistenciaTecnica\Services\OrdemServicoService;
+use Modules\AssistenciaTecnica\Services\RelatorioPdfService;
+
+class AssistenciaController extends ModuleController
+{
+    private OrdemServicoRepository $repo;
+    private OrdemServicoService $service;
+    private RelatorioPdfService $pdfService;
+
+    public function __construct()
+    {
+        $this->moduleDir = dirname(__DIR__);
+        $this->repo = new OrdemServicoRepository();
+        $this->service = new OrdemServicoService($this->repo);
+        $this->pdfService = new RelatorioPdfService();
+    }
+
+    public function index(): void
+    {
+        AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN, AuthMiddleware::ROLE_TECNICO, AuthMiddleware::ROLE_CLIENTE]);
+
+        $statusFilter = Security::sanitizeInput($_GET['status'] ?? '');
+        if ($statusFilter !== '' && !isset(OrdemServicoService::STATUSES[$statusFilter])) {
+            $statusFilter = '';
+        }
+
+        $isStaff = !AuthMiddleware::isCliente();
+        $ordens = $isStaff
+            ? $this->repo->listAll($statusFilter ?: null)
+            : $this->repo->listByClient((int)AuthMiddleware::userId());
+
+        $this->renderModuleView('index', [
+            'title'        => 'Assistência Técnica (Ordens de Serviço)',
+            'ordens'       => $ordens,
+            'isStaff'      => $isStaff,
+            'statusLabels' => OrdemServicoService::STATUSES,
+            'statusFilter' => $statusFilter,
+        ]);
+    }
+
+    public function nova(): void
+    {
+        AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN, AuthMiddleware::ROLE_TECNICO]);
+
+        $this->renderModuleView('nova', [
+            'title'          => 'Abrir Ordem de Serviço (OS)',
+            'clientes'       => $this->repo->getClients(),
+            'tecnicos'       => $this->repo->getTechnicians(),
+            'checklistItems' => OrdemServicoService::CHECKLIST_ITEMS,
+        ]);
+    }
+
+    public function salvar(): void
+    {
+        AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN, AuthMiddleware::ROLE_TECNICO]);
+        $this->requirePost();
+
+        $checklist = [];
+        $postedChecklist = $_POST['checklist'] ?? [];
+        foreach (OrdemServicoService::CHECKLIST_ITEMS as $key => $label) {
+            $checklist[$key] = is_array($postedChecklist) && in_array($key, $postedChecklist, true);
+        }
+
+        $dados = [
+            'cliente_id'          => (int)($_POST['cliente_id'] ?? 0),
+            'tecnico_id'          => !empty($_POST['tecnico_id']) ? (int)$_POST['tecnico_id'] : AuthMiddleware::userId(),
+            'tipo_equipamento'    => in_array($_POST['tipo_equipamento'] ?? '', ['notebook', 'desktop'], true) ? $_POST['tipo_equipamento'] : 'notebook',
+            'marca'               => Security::sanitizeInput($_POST['marca'] ?? ''),
+            'modelo'              => Security::sanitizeInput($_POST['modelo'] ?? ''),
+            'numero_serie'        => Security::sanitizeInput($_POST['numero_serie'] ?? ''),
+            'acessorios_deixados' => Security::sanitizeInput($_POST['acessorios_deixados'] ?? ''),
+            'defeito_relatado'    => Security::sanitizeInput($_POST['defeito_relatado'] ?? ''),
+            'checklist_entrada'   => json_encode($checklist, JSON_UNESCAPED_UNICODE),
+        ];
+
+        if ($dados['cliente_id'] <= 0 || $dados['marca'] === '' || $dados['modelo'] === '' || $dados['defeito_relatado'] === '') {
+            $this->flash('error', 'Preencha cliente, marca, modelo e defeito relatado.');
+            $this->redirect('/m/assistencia-tecnica/nova');
+        }
+
+        $res = $this->service->openOrder($dados, $_FILES['fotos'] ?? [], (int)AuthMiddleware::userId());
+        if (!empty($res['upload_errors'])) {
+            $this->flash('warning', 'OS aberta, mas alguns arquivos foram recusados: ' . implode(' ', $res['upload_errors']));
+        } else {
+            $this->flash('success', 'Ordem de Serviço aberta com sucesso!');
+        }
+        $this->redirect('/m/assistencia-tecnica/ver/' . (int)$res['id']);
+    }
+
+    public function ver(string $id): void
+    {
+        AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN, AuthMiddleware::ROLE_TECNICO, AuthMiddleware::ROLE_CLIENTE]);
+        $os = $this->repo->findById((int)$id);
+        if (!$os) {
+            $this->flash('error', 'Ordem de Serviço não encontrada.');
+            $this->redirect('/m/assistencia-tecnica');
+        }
+        AuthMiddleware::assertClientOwnership((int)$os['cliente_id']);
+
+        $this->renderModuleView('ver', [
+            'title'          => 'OS ' . $os['codigo_os'],
+            'os'             => $os,
+            'checklist'      => json_decode((string)($os['checklist_entrada'] ?? '{}'), true) ?: [],
+            'checklistItems' => OrdemServicoService::CHECKLIST_ITEMS,
+            'itens'          => $this->repo->getBudgetItems((int)$os['id']),
+            'fotos'          => $this->repo->getPhotos((int)$os['id']),
+            'logs'           => $this->repo->getApprovalLogs((int)$os['id']),
+            'tecnicos'       => AuthMiddleware::isCliente() ? [] : $this->repo->getTechnicians(),
+            'statusLabels'   => OrdemServicoService::STATUSES,
+            'isStaff'        => !AuthMiddleware::isCliente(),
+            'approvalLink'   => Env::appUrl('m/assistencia-tecnica/aprovar/' . rawurlencode($os['token_aprovacao'])),
+        ]);
+    }
+
+    public function atualizarBancada(string $id): void
+    {
+        AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN, AuthMiddleware::ROLE_TECNICO]);
+        $this->requirePost();
+
+        $os = $this->repo->findById((int)$id);
+        if (!$os) {
+            $this->flash('error', 'OS não encontrada.');
+            $this->redirect('/m/assistencia-tecnica');
+        }
+
+        $status = (string)($_POST['status'] ?? $os['status']);
+        if (!isset(OrdemServicoService::STATUSES[$status])) {
+            $status = $os['status'];
+        }
+
+        $orcStatus = (string)($_POST['orcamento_status'] ?? $os['orcamento_status']);
+        if (!in_array($orcStatus, ['rascunho', 'aguardando_aprovacao', 'aprovado', 'recusado'], true)) {
+            $orcStatus = $os['orcamento_status'];
+        }
+        if ($status === 'aguardando_aprovacao' && $orcStatus === 'rascunho') {
+            $orcStatus = 'aguardando_aprovacao';
+        }
+
+        $this->repo->updateExecution((int)$id, [
+            'tecnico_id'        => !empty($_POST['tecnico_id']) ? (int)$_POST['tecnico_id'] : $os['tecnico_id'],
+            'status'            => $status,
+            'laudo_inicial'     => Security::sanitizeInput($_POST['laudo_inicial'] ?? ''),
+            'diagnostico_final' => Security::sanitizeInput($_POST['diagnostico_final'] ?? ''),
+            'solucao_aplicada'  => Security::sanitizeInput($_POST['solucao_aplicada'] ?? ''),
+            'pecas_trocadas'    => Security::sanitizeInput($_POST['pecas_trocadas'] ?? ''),
+            'garantia_dias'     => (int)($_POST['garantia_dias'] ?? 90),
+            'orcamento_status'  => $orcStatus,
+        ]);
+
+        $this->flash('success', 'Bancada e laudo técnico atualizados.');
+        $this->redirect('/m/assistencia-tecnica/ver/' . (int)$id);
+    }
+
+    public function adicionarItem(string $id): void
+    {
+        AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN, AuthMiddleware::ROLE_TECNICO]);
+        $this->requirePost();
+
+        try {
+            $this->service->addItem(
+                (int)$id,
+                (string)($_POST['tipo'] ?? 'peca'),
+                Security::sanitizeInput($_POST['descricao'] ?? ''),
+                (int)($_POST['quantidade'] ?? 1),
+                Security::parseMoney($_POST['valor_unitario'] ?? '0')
+            );
+            $this->flash('success', 'Item adicionado ao orçamento da OS.');
+        } catch (\Throwable $e) {
+            $this->flash('error', $e->getMessage());
+        }
+
+        $this->redirect('/m/assistencia-tecnica/ver/' . (int)$id);
+    }
+
+    public function removerItem(string $itemId): void
+    {
+        AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN, AuthMiddleware::ROLE_TECNICO]);
+        $this->requirePost();
+
+        $ordemId = $this->service->removeItem((int)$itemId);
+        $this->flash($ordemId ? 'success' : 'error', $ordemId ? 'Item removido.' : 'Item não encontrado.');
+        $this->redirect($ordemId ? '/m/assistencia-tecnica/ver/' . $ordemId : '/m/assistencia-tecnica');
+    }
+
+    public function uploadFoto(string $id): void
+    {
+        AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN, AuthMiddleware::ROLE_TECNICO]);
+        $this->requirePost();
+
+        $os = $this->repo->findById((int)$id);
+        if (!$os || empty($_FILES['foto'])) {
+            $this->flash('error', 'OS ou foto inválida.');
+            $this->redirect('/m/assistencia-tecnica');
+        }
+
+        $categoria = in_array($_POST['categoria'] ?? '', ['entrada', 'bancada', 'saida'], true) ? $_POST['categoria'] : 'bancada';
+        $legenda = Security::sanitizeInput($_POST['legenda'] ?? '');
+
+        $stored = StorageGuard::storeUploadedFile($_FILES['foto'], 'assistencia/os_' . (int)$id, StorageGuard::ALLOWED_IMAGES);
+        if ($stored['ok']) {
+            $this->repo->addPhoto((int)$id, (int)AuthMiddleware::userId(), $categoria, $stored, $legenda ?: null);
+            $this->flash('success', 'Foto anexada com segurança.');
+        } else {
+            $this->flash('error', $stored['error'] ?? 'Falha no upload.');
+        }
+        $this->redirect('/m/assistencia-tecnica/ver/' . (int)$id);
+    }
+
+    public function verFoto(string $photoId): void
+    {
+        AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN, AuthMiddleware::ROLE_TECNICO, AuthMiddleware::ROLE_CLIENTE]);
+        $foto = $this->repo->findPhotoById((int)$photoId);
+        if (!$foto) {
+            http_response_code(404);
+            exit('Foto não encontrada.');
+        }
+        AuthMiddleware::assertClientOwnership((int)$foto['cliente_id']);
+        StorageGuard::streamFile($foto['caminho_storage'], $foto['nome_original'], true);
+    }
+
+    /**
+     * Página pública segura de aprovação/recusa do orçamento da OS.
+     */
+    public function aprovar(string $token): void
+    {
+        $os = $this->repo->findByToken($token);
+        $this->renderModuleView('aprovar_publico', [
+            'os'           => $os,
+            'itens'        => $os ? $this->repo->getBudgetItems((int)$os['id']) : [],
+            'statusLabels' => OrdemServicoService::STATUSES,
+        ], false);
+    }
+
+    public function decidirOrcamento(): void
+    {
+        $this->requirePost();
+
+        $token = trim((string)($_POST['token'] ?? ''));
+        $acao = trim((string)($_POST['acao'] ?? ''));
+        $obs = Security::sanitizeInput($_POST['observacao'] ?? '');
+
+        $res = $this->service->decideBudgetByToken(
+            $token,
+            $acao,
+            $obs !== '' ? $obs : null,
+            AuthMiddleware::clientIp(),
+            AuthMiddleware::userAgent()
+        );
+
+        $this->flash($res['ok'] ? 'success' : 'error', $res['message']);
+        $this->redirect('/m/assistencia-tecnica/aprovar/' . rawurlencode($token));
+    }
+
+    /**
+     * Visualização HTML limpa do Relatório Técnico Final para impressão.
+     */
+    public function relatorio(string $id): void
+    {
+        AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN, AuthMiddleware::ROLE_TECNICO, AuthMiddleware::ROLE_CLIENTE]);
+        $os = $this->repo->findById((int)$id);
+        if (!$os) {
+            http_response_code(404);
+            exit('Ordem de Serviço não encontrada.');
+        }
+        AuthMiddleware::assertClientOwnership((int)$os['cliente_id']);
+
+        echo $this->pdfService->renderHtml($os, $this->repo->getBudgetItems((int)$os['id']), false);
+        exit;
+    }
+
+    /**
+     * Exportação em PDF do Relatório Técnico Final (Dompdf).
+     */
+    public function relatorioPdf(string $id): void
+    {
+        AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN, AuthMiddleware::ROLE_TECNICO, AuthMiddleware::ROLE_CLIENTE]);
+        $os = $this->repo->findById((int)$id);
+        if (!$os) {
+            http_response_code(404);
+            exit('Ordem de Serviço não encontrada.');
+        }
+        AuthMiddleware::assertClientOwnership((int)$os['cliente_id']);
+
+        $itens = $this->repo->getBudgetItems((int)$os['id']);
+        $pdfBytes = $this->pdfService->generatePdfBytes($os, $itens);
+
+        if ($pdfBytes === null) {
+            $this->flash('warning', 'Dompdf ainda não instalado via Composer; exibindo versão HTML otimizada para Impressão/PDF.');
+            echo $this->pdfService->renderHtml($os, $itens, false);
+            exit;
+        }
+
+        $filename = 'Relatorio_' . preg_replace('/[^A-Za-z0-9_\-]/', '_', $os['codigo_os']) . '.pdf';
+        header('Content-Type: application/pdf');
+        header('Content-Disposition: inline; filename="' . $filename . '"');
+        header('Content-Length: ' . (string)strlen($pdfBytes));
+        echo $pdfBytes;
+        exit;
+    }
+
+    /**
+     * Envia automaticamente o Relatório Técnico Final ao cliente (e-mail com anexo PDF + WhatsApp opcional).
+     */
+    public function enviarRelatorio(string $id): void
+    {
+        AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN, AuthMiddleware::ROLE_TECNICO]);
+        $this->requirePost();
+
+        $os = $this->repo->findById((int)$id);
+        if (!$os || empty($os['cliente_email'])) {
+            $this->flash('error', 'OS não encontrada ou cliente sem e-mail cadastrado.');
+            $this->redirect('/m/assistencia-tecnica');
+        }
+
+        $itens = $this->repo->getBudgetItems((int)$os['id']);
+        $pdfBytes = $this->pdfService->generatePdfBytes($os, $itens);
+        $attachments = [];
+        if ($pdfBytes !== null) {
+            $attachments[] = [
+                'content'  => $pdfBytes,
+                'filename' => 'Relatorio_' . $os['codigo_os'] . '.pdf',
+                'mime'     => 'application/pdf',
+            ];
+        }
+
+        $reportLink = Env::appUrl('m/assistencia-tecnica/relatorio/' . (int)$os['id']);
+        $html = "<p>O serviço da sua Ordem de Serviço <strong>" . Security::esc($os['codigo_os']) . "</strong> (" . Security::esc($os['marca'] . ' ' . $os['modelo']) . ") foi concluído!</p>"
+            . "<p><strong>Diagnóstico:</strong> " . nl2br(Security::esc($os['diagnostico_final'] ?: ($os['laudo_inicial'] ?: '-'))) . "</p>"
+            . "<p><strong>Solução Aplicada:</strong> " . nl2br(Security::esc($os['solucao_aplicada'] ?: '-')) . "</p>"
+            . "<p><strong>Peças Trocadas:</strong> " . nl2br(Security::esc($os['pecas_trocadas'] ?: 'Nenhuma')) . "</p>"
+            . "<p><strong>Garantia:</strong> " . (int)$os['garantia_dias'] . " dias &middot; <strong>Total:</strong> R$ " . number_format((float)$os['valor_total'], 2, ',', '.') . "</p>"
+            . "<p style='margin:20px 0;'><a href='" . Security::esc($reportLink) . "' style='display:inline-block;padding:12px 22px;background:#1e3a8a;color:#fff;text-decoration:none;border-radius:6px;font-weight:bold;'>Abrir Relatório Técnico Completo</a></p>";
+
+        $sent = MailHelper::enviarEmail(
+            $os['cliente_email'],
+            $os['cliente_nome'],
+            'Relatório Técnico Final - ' . $os['codigo_os'],
+            $html,
+            $attachments
+        );
+
+        if ($sent) {
+            $this->repo->markReportSent((int)$os['id']);
+            $this->flash('success', 'Relatório Técnico enviado com sucesso ao e-mail do cliente!');
+        } else {
+            $this->flash('error', 'Não foi possível enviar o e-mail. Verifique as credenciais SMTP no .env.');
+        }
+
+        $this->redirect('/m/assistencia-tecnica/ver/' . (int)$os['id']);
+    }
+}

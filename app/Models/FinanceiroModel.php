@@ -53,24 +53,30 @@ class FinanceiroModel extends Model {
     }
 
     public function updateContrato($id, $data) {
-        $stmt = $this->db->prepare("
+        $cols = $this->db->query("SHOW COLUMNS FROM contracts")->fetchAll(\PDO::FETCH_COLUMN);
+        $hasStatus = in_array('status', $cols, true);
+
+        $sql = "
             UPDATE contracts SET 
                 valor_mensal = :valor_mensal,
                 data_inicio = :data_inicio,
                 data_validade = :data_validade,
                 prazo_renovacao_anos = :prazo_renovacao_anos,
-                conteudo_sla = :conteudo_sla,
-                status = :status
+                conteudo_sla = :conteudo_sla" . ($hasStatus ? ", status = :status" : "") . "
             WHERE id = :id
-        ");
+        ";
+        $stmt = $this->db->prepare($sql);
         
         $stmt->bindParam(':valor_mensal', $data['valor_mensal']);
         $stmt->bindParam(':data_inicio', $data['data_inicio']);
         $stmt->bindParam(':data_validade', $data['data_validade']);
         $stmt->bindParam(':prazo_renovacao_anos', $data['prazo_renovacao_anos']);
         $stmt->bindParam(':conteudo_sla', $data['conteudo_sla']);
-        $stmt->bindParam(':status', $data['status']);
-        $stmt->bindParam(':id', $id);
+        if ($hasStatus) {
+            $status = in_array($data['status'] ?? 'ativo', ['ativo', 'inativo', 'cancelado'], true) ? $data['status'] : 'ativo';
+            $stmt->bindValue(':status', $status);
+        }
+        $stmt->bindValue(':id', (int)$id, \PDO::PARAM_INT);
         
         return $stmt->execute();
     }

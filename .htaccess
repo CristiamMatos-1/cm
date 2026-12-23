@@ -1,17 +1,35 @@
 Options -Indexes
+ServerSignature Off
 
-RewriteEngine On
-RewriteBase /cm/
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteBase /cm/
 
-# Nunca executa scripts enviados para a pasta de uploads
-RewriteRule ^uploads/.*\.(php[0-9]?|phtml|phar)$ - [F,NC,L]
+    # 1. Bloqueia acesso direto a arquivos ocultos (.env, .git, .htaccess, etc.)
+    RewriteRule (^|/)\. - [F,L]
 
-# Bloqueia acesso direto a código-fonte e arquivos de infraestrutura
-RewriteRule ^app/ - [F,L]
-RewriteRule ^database/ - [F,L]
-RewriteRule ^(database\.sql|error_log|README\.md|\.cpanel\.yml)$ - [F,NC,L]
+    # 2. Bloqueia diretórios internos da arquitetura modular e armazenamento privado
+    RewriteRule ^(app|config|modules|storage|database|cron|vendor)/ - [F,NC,L]
 
-# Front controller: encaminha rotas amigáveis para index.php
-RewriteCond %{REQUEST_FILENAME} !-f
-RewriteCond %{REQUEST_FILENAME} !-d
-RewriteRule ^(.*)$ index.php?url=$1 [QSA,L]
+    # 3. Bloqueia arquivos sensíveis, certificados, logs, SQL, backups e metadados
+    RewriteRule \.(env|ini|log|sql|crt|key|pem|p12|pfx|zip|tar|gz|bak|yml|yaml|md|lock)$ - [F,NC,L]
+    RewriteRule ^(composer\.json|error_log|README\.md)$ - [F,NC,L]
+
+    # 4. Nunca executa scripts enviados para a pasta de uploads públicos legados
+    RewriteRule ^uploads/.*\.(php[0-9]?|phtml|phar|pl|py|cgi|sh)$ - [F,NC,L]
+
+    # 5. Permite acesso direto ao endpoint dedicado de Webhook do Banco C6
+    RewriteRule ^api/webhooks/c6\.php$ - [L]
+    RewriteRule ^api/ - [F,NC,L]
+
+    # 6. Front Controller: encaminha rotas amigáveis (legadas e /m/<modulo>) para index.php
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^(.*)$ index.php?url=$1 [QSA,L]
+</IfModule>
+
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>

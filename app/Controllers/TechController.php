@@ -44,6 +44,13 @@ class TechController extends Controller {
             $this->redirect('/tech/chamados');
         }
 
+        // Impede IDOR horizontal: técnico só visualiza chamados abertos (sem técnico) ou atribuídos a ele.
+        $techId = (int)$_SESSION['user_id'];
+        if (!empty($chamado['tecnico_id']) && (int)$chamado['tecnico_id'] !== $techId && !\Config\AuthMiddleware::hasPermission('abrir_chamado_admin')) {
+            $this->flash('error', 'Este chamado está atribuído a outro técnico.');
+            $this->redirect('/tech/chamados');
+        }
+
         $midias = $chamadoModel->getMediaByTicket($id);
 
         // Se houver pedido de IA na sessão (via redirecionamento)

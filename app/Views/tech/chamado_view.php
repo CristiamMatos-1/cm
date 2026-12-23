@@ -45,13 +45,13 @@
         <div class="bg-white rounded-lg shadow-sm p-6">
             <h3 class="text-lg font-bold text-gray-800 mb-4"><i class="fas fa-paperclip text-gray-400 mr-2"></i> Anexos e Mídias</h3>
             <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
-                <?php foreach ($midias as $media): ?>
+                <?php foreach ($midias as $media): $safeUrl = \app\Helpers\Security::esc(BASE_URL . '/' . ltrim((string)$media['file_url'], '/')); ?>
                     <?php if ($media['tipo'] === 'imagem'): ?>
-                        <a href="<?= BASE_URL ?>/<?= $media['file_url'] ?>" target="_blank" class="block border rounded p-1 hover:border-corpBlue-500 transition-colors">
-                            <img src="<?= BASE_URL ?>/<?= $media['file_url'] ?>" alt="Anexo" class="w-full h-32 object-cover rounded">
+                        <a href="<?= $safeUrl ?>" target="_blank" rel="noopener noreferrer" class="block border rounded p-1 hover:border-corpBlue-500 transition-colors">
+                            <img src="<?= $safeUrl ?>" alt="Anexo" class="w-full h-32 object-cover rounded">
                         </a>
                     <?php else: ?>
-                        <a href="<?= BASE_URL ?>/<?= $media['file_url'] ?>" target="_blank" class="flex flex-col items-center justify-center border rounded p-4 h-32 hover:border-corpBlue-500 transition-colors bg-gray-50">
+                        <a href="<?= $safeUrl ?>" target="_blank" rel="noopener noreferrer" class="flex flex-col items-center justify-center border rounded p-4 h-32 hover:border-corpBlue-500 transition-colors bg-gray-50">
                             <i class="fas fa-video text-3xl text-gray-400 mb-2"></i>
                             <span class="text-xs text-gray-500 text-center">Ver Vídeo</span>
                         </a>
