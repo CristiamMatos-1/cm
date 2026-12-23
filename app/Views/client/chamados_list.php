@@ -2,10 +2,28 @@
 
 <div class="flex items-center justify-between mb-6">
     <h2 class="text-2xl font-bold text-gray-800">Meus Chamados</h2>
-    <a href="<?= BASE_URL ?>/client/novoChamado" class="bg-corpBlue-600 text-white px-4 py-2 rounded shadow hover:bg-corpBlue-700 transition-colors">
-        <i class="fas fa-plus mr-2"></i> Novo Chamado
-    </a>
+    <div class="flex items-center gap-3">
+        <a href="<?= BASE_URL ?>/client/perfil" class="border border-gray-300 bg-white text-gray-700 px-3 py-2 rounded shadow-sm hover:bg-gray-50 text-sm transition-colors">
+            <i class="fas fa-id-card mr-1 text-corpBlue-600"></i> Meu Perfil
+        </a>
+        <a href="<?= BASE_URL ?>/client/novoChamado" class="bg-corpBlue-600 text-white px-4 py-2 rounded shadow hover:bg-corpBlue-700 transition-colors">
+            <i class="fas fa-plus mr-2"></i> Novo Chamado
+        </a>
+    </div>
 </div>
+
+<?php if (!empty($informacoesCliente)): ?>
+<div class="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-6">
+    <div class="flex items-center justify-between gap-2 mb-2">
+        <h3 class="text-sm font-bold text-blue-900 flex items-center gap-2">
+            <i class="fas fa-info-circle text-blue-600"></i>
+            Informações do Seu Perfil (DevSolutio)
+        </h3>
+        <a href="<?= BASE_URL ?>/client/perfil" class="text-xs font-medium text-blue-700 hover:underline">Abrir perfil</a>
+    </div>
+    <div class="text-sm text-blue-950 bg-white/90 rounded p-3 border border-blue-100 leading-relaxed"><?= nl2br(\app\Helpers\Security::esc($informacoesCliente)) ?></div>
+</div>
+<?php endif; ?>
 
 <div class="bg-white rounded-lg shadow-sm overflow-hidden">
     <div class="overflow-x-auto">

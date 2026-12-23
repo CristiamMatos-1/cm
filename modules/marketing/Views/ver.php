@@ -259,6 +259,113 @@ $canClientAuthorize = !$isAdmin && in_array($projeto['status'], ['proposta', 'aj
         </div>
     </div>
 
+    <!-- REDAÇÃO & EVOLUÇÃO DO PROJETO DE MARKETING DIGITAL (DOCUMENTO VIVO) -->
+    <?php
+    $revisoesDocumento = $revisoesDocumento ?? [];
+    $versaoAtual = !empty($revisoesDocumento) ? (int)$revisoesDocumento[0]['versao'] : (!empty($projeto['documento_projeto']) ? 1 : 0);
+    $ultimaAtualizacaoDoc = !empty($revisoesDocumento) ? UI::date($revisoesDocumento[0]['created_at'], true) : (!empty($projeto['updated_at']) ? UI::date($projeto['updated_at'], true) : '');
+    ?>
+    <div class="bg-white rounded-xl shadow-sm border-2 border-indigo-100 p-6 space-y-5">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-indigo-100 pb-3">
+            <div>
+                <div class="flex items-center gap-2 flex-wrap">
+                    <h3 class="text-lg font-bold text-indigo-950">
+                        <i class="fas fa-pen-fancy text-indigo-600 mr-2"></i> Redação &amp; Evolução do Projeto de Marketing Digital
+                    </h3>
+                    <span id="mkt-doc-version-badge" class="px-2.5 py-0.5 rounded-full text-xs font-bold <?= $versaoAtual > 0 ? 'bg-indigo-100 text-indigo-800' : 'bg-gray-100 text-gray-600' ?>">
+                        <?= $versaoAtual > 0 ? 'Versão v' . $versaoAtual : 'Ainda não redigido' ?>
+                    </span>
+                </div>
+                <p class="text-xs text-gray-500 mt-1">
+                    Documento vivo do projeto — redigido e atualizado continuamente conforme o desenvolvimento e alinhamentos caminham com o cliente.
+                    <span id="mkt-doc-updated-at" class="<?= $ultimaAtualizacaoDoc !== '' ? '' : 'hidden' ?>">
+                        &middot; Última edição: <strong><?= Security::esc($ultimaAtualizacaoDoc) ?></strong>
+                    </span>
+                </p>
+            </div>
+
+            <?php if ($isAdmin): ?>
+            <div class="flex items-center gap-2 shrink-0">
+                <button type="button" id="btn-insert-doc-template-ver" class="text-xs bg-indigo-50 text-indigo-700 border border-indigo-200 px-3 py-1.5 rounded-lg hover:bg-indigo-100 font-semibold">
+                    <i class="fas fa-magic mr-1"></i> Inserir Modelo Estruturado
+                </button>
+                <a href="<?= Security::esc($approvalLink) ?>" target="_blank" class="text-xs bg-gray-100 text-gray-700 border border-gray-200 px-3 py-1.5 rounded-lg hover:bg-gray-200 font-semibold">
+                    <i class="fas fa-print mr-1"></i> Imprimir
+                </a>
+            </div>
+            <?php endif; ?>
+        </div>
+
+        <?php if ($isAdmin): ?>
+        <form id="form-mkt-documento" action="<?= BASE_URL ?>/m/marketing/apiSalvarDocumento/<?= (int)$projeto['id'] ?>" method="POST" class="space-y-4">
+            <input type="hidden" name="csrf_token" value="<?= Security::esc($csrf_token) ?>">
+
+            <div>
+                <div class="flex items-center justify-between mb-1">
+                    <label for="mkt-doc-content" class="text-xs font-semibold uppercase tracking-wide text-indigo-900">
+                        Texto / Planejamento Vivo do Projeto
+                    </label>
+                    <span id="mkt-doc-counter" class="text-[11px] text-gray-400"></span>
+                </div>
+                <textarea id="mkt-doc-content" name="documento_projeto" rows="12" required
+                    placeholder="Redija aqui o planejamento completo, estratégias, criativos, campanhas, atas de reunião e ajustes conforme o projeto avança com o cliente..."
+                    class="w-full px-4 py-3 text-sm border border-indigo-200 rounded-xl bg-indigo-50/20 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 leading-relaxed"><?= Security::esc($projeto['documento_projeto'] ?? '') ?></textarea>
+            </div>
+
+            <div class="flex flex-col md:flex-row md:items-center gap-3">
+                <div class="flex-1">
+                    <input type="text" id="mkt-doc-summary" name="resumo_alteracao" maxlength="255"
+                        placeholder="Resumo desta edição (opcional) — Ex.: Alinhamento da sprint 2, novos públicos no Meta Ads..."
+                        class="w-full px-3.5 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500">
+                </div>
+                <button type="submit" id="btn-save-mkt-doc" data-no-loading class="bg-indigo-600 text-white px-5 py-2 rounded-lg text-sm font-bold shadow hover:bg-indigo-700 transition-colors shrink-0">
+                    <i class="fas fa-save mr-1.5"></i> Salvar Redação (Nova Versão)
+                </button>
+            </div>
+        </form>
+        <?php else: ?>
+            <?php if (!empty($projeto['documento_projeto'])): ?>
+                <div class="bg-indigo-50/40 border border-indigo-100 rounded-xl p-5 text-sm text-gray-800 leading-relaxed whitespace-pre-wrap"><?= Security::esc($projeto['documento_projeto']) ?></div>
+            <?php else: ?>
+                <div class="bg-gray-50 border border-dashed border-gray-200 rounded-xl p-6 text-center text-sm text-gray-500">
+                    <i class="fas fa-file-alt text-gray-300 text-2xl mb-2 block"></i>
+                    A equipe DevSolutio ainda está elaborando a redação detalhada deste projeto. Assim que publicada, ela aparecerá aqui em tempo real.
+                </div>
+            <?php endif; ?>
+        <?php endif; ?>
+
+        <!-- Histórico de Revisões (Versionamento da Redação) -->
+        <div class="pt-3 border-t border-gray-100">
+            <div class="flex items-center justify-between mb-2">
+                <h4 class="text-xs font-bold uppercase tracking-wider text-gray-600">
+                    <i class="fas fa-history text-indigo-500 mr-1"></i> Histórico de Revisões (<span id="mkt-doc-rev-count"><?= count($revisoesDocumento) ?></span>)
+                </h4>
+                <span class="text-[11px] text-gray-400">Clique em uma versão para consultar o registro daquela etapa</span>
+            </div>
+
+            <div id="mkt-doc-revisions-list" class="space-y-2 max-h-72 overflow-y-auto pr-1">
+                <?php if (empty($revisoesDocumento)): ?>
+                    <p id="mkt-doc-revisions-empty" class="text-xs text-gray-400 py-2">Nenhuma versão registrada ainda. Ao salvar a redação acima, a v1 será criada automaticamente.</p>
+                <?php else: ?>
+                    <?php foreach ($revisoesDocumento as $rev): ?>
+                    <details class="group bg-gray-50 border border-gray-200 rounded-lg overflow-hidden">
+                        <summary class="cursor-pointer px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs hover:bg-indigo-50/50 select-none">
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <span class="px-2 py-0.5 rounded bg-indigo-600 text-white font-bold">v<?= (int)$rev['versao'] ?></span>
+                                <span class="font-semibold text-gray-800"><?= Security::esc($rev['resumo_alteracao'] ?: 'Atualização da redação') ?></span>
+                            </div>
+                            <span class="text-gray-500 shrink-0">
+                                Por <strong><?= Security::esc($rev['autor_nome'] ?? 'DevSolutio') ?></strong> &middot; <?= UI::date($rev['created_at'], true) ?>
+                            </span>
+                        </summary>
+                        <div class="px-4 py-3 bg-white border-t border-gray-100 text-xs text-gray-700 whitespace-pre-wrap leading-relaxed"><?= Security::esc($rev['conteudo_snapshot']) ?></div>
+                    </details>
+                    <?php endforeach; ?>
+                <?php endif; ?>
+            </div>
+        </div>
+    </div>
+
     <!-- Timeline de Etapas (Atualização Assíncrona Fetch/AJAX) -->
     <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
@@ -509,6 +616,91 @@ $canClientAuthorize = !$isAdmin && in_array($projeto['status'], ['proposta', 'aj
             window.UI.toast('success', res.data.message);
         } else {
             window.UI.toast('error', res.data?.message || 'Erro ao enviar anexo.');
+        }
+    });
+
+    // Redação Viva do Projeto de Marketing Digital (AJAX sem reload + histórico de revisões)
+    const defaultDocTemplate = <?= Security::jsonForScript($defaultDocTemplate ?? '') ?>;
+    const docTextarea = document.getElementById('mkt-doc-content');
+    const docCounter = document.getElementById('mkt-doc-counter');
+
+    function updateDocCounter() {
+        if (!docTextarea || !docCounter) return;
+        const len = docTextarea.value.length;
+        const lines = docTextarea.value === '' ? 0 : docTextarea.value.split(/\r?\n/).length;
+        docCounter.textContent = `${len} caracteres · ${lines} linhas`;
+    }
+    if (docTextarea) {
+        updateDocCounter();
+        docTextarea.addEventListener('input', updateDocCounter);
+    }
+
+    document.getElementById('btn-insert-doc-template-ver')?.addEventListener('click', () => {
+        if (!docTextarea || !defaultDocTemplate) return;
+        if (docTextarea.value.trim() === '') {
+            docTextarea.value = defaultDocTemplate;
+        } else {
+            docTextarea.value = docTextarea.value.trimEnd() + '\n\n' + defaultDocTemplate;
+        }
+        updateDocCounter();
+        docTextarea.focus();
+    });
+
+    document.getElementById('form-mkt-documento')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const form = e.target;
+        const btn = document.getElementById('btn-save-mkt-doc');
+        const originalHtml = btn ? btn.innerHTML : '';
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin mr-1.5"></i> Salvando...';
+        }
+        try {
+            const res = await window.UI.postForm(form);
+            if (res.ok && res.data?.success && res.data.revision) {
+                const rev = res.data.revision;
+                const badge = document.getElementById('mkt-doc-version-badge');
+                if (badge) {
+                    badge.textContent = `Versão v${rev.versao}`;
+                    badge.className = 'px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-100 text-indigo-800';
+                }
+                const updatedAt = document.getElementById('mkt-doc-updated-at');
+                if (updatedAt) {
+                    updatedAt.classList.remove('hidden');
+                    updatedAt.innerHTML = `&middot; Última edição: <strong>${escapeHtml(rev.created_at)}</strong>`;
+                }
+                document.getElementById('mkt-doc-revisions-empty')?.remove();
+                const revList = document.getElementById('mkt-doc-revisions-list');
+                if (revList) {
+                    const details = document.createElement('details');
+                    details.className = 'group bg-indigo-50/40 border border-indigo-200 rounded-lg overflow-hidden';
+                    details.innerHTML = `
+                        <summary class="cursor-pointer px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs hover:bg-indigo-50 select-none">
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <span class="px-2 py-0.5 rounded bg-indigo-600 text-white font-bold">v${escapeHtml(String(rev.versao))}</span>
+                                <span class="font-semibold text-gray-800">${escapeHtml(rev.resumo_alteracao)}</span>
+                            </div>
+                            <span class="text-gray-500 shrink-0">Por <strong>${escapeHtml(rev.autor_nome || 'DevSolutio')}</strong> &middot; ${escapeHtml(rev.created_at)}</span>
+                        </summary>
+                        <div class="px-4 py-3 bg-white border-t border-indigo-100 text-xs text-gray-700 whitespace-pre-wrap leading-relaxed">${escapeHtml(rev.conteudo_snapshot)}</div>
+                    `;
+                    revList.prepend(details);
+                }
+                const revCount = document.getElementById('mkt-doc-rev-count');
+                if (revCount) {
+                    revCount.textContent = String((parseInt(revCount.textContent || '0', 10) || 0) + 1);
+                }
+                const summaryInput = document.getElementById('mkt-doc-summary');
+                if (summaryInput) summaryInput.value = '';
+                window.UI?.toast('success', res.data.message);
+            } else {
+                window.UI?.toast('error', res.data?.message || 'Não foi possível salvar a redação do projeto.');
+            }
+        } finally {
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = originalHtml;
+            }
         }
     });
 })();

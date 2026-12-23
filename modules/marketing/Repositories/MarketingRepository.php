@@ -91,13 +91,13 @@ class MarketingRepository
     {
         $stmt = $this->db->prepare("
             INSERT INTO mkt_projetos (
-                cliente_id, responsavel_id, titulo, objetivos, escopo, entregaveis, cronograma,
+                cliente_id, responsavel_id, titulo, objetivos, escopo, documento_projeto, entregaveis, cronograma,
                 condicoes_comerciais, prazo_contrato_meses,
                 tipo_cobranca, valor, valor_setup, valor_devsolutio, valor_plataformas,
                 dia_vencimento, data_inicio, data_previsao_fim,
                 status, token_aprovacao
             ) VALUES (
-                :cliente_id, :responsavel_id, :titulo, :objetivos, :escopo, :entregaveis, :cronograma,
+                :cliente_id, :responsavel_id, :titulo, :objetivos, :escopo, :documento_projeto, :entregaveis, :cronograma,
                 :condicoes_comerciais, :prazo_contrato_meses,
                 :tipo_cobranca, :valor, :valor_setup, :valor_devsolutio, :valor_plataformas,
                 :dia_vencimento, :data_inicio, :data_previsao_fim,
@@ -109,6 +109,7 @@ class MarketingRepository
         $stmt->bindValue(':titulo', $data['titulo']);
         $stmt->bindValue(':objetivos', ($data['objetivos'] ?? '') !== '' ? $data['objetivos'] : null);
         $stmt->bindValue(':escopo', $data['escopo']);
+        $stmt->bindValue(':documento_projeto', ($data['documento_projeto'] ?? '') !== '' ? $data['documento_projeto'] : null);
         $stmt->bindValue(':entregaveis', $data['entregaveis']);
         $stmt->bindValue(':cronograma', ($data['cronograma'] ?? '') !== '' ? $data['cronograma'] : null);
         $stmt->bindValue(':condicoes_comerciais', ($data['condicoes_comerciais'] ?? '') !== '' ? $data['condicoes_comerciais'] : null);
@@ -135,6 +136,7 @@ class MarketingRepository
                 titulo = :titulo,
                 objetivos = :objetivos,
                 escopo = :escopo,
+                documento_projeto = :documento_projeto,
                 entregaveis = :entregaveis,
                 cronograma = :cronograma,
                 condicoes_comerciais = :condicoes_comerciais,
@@ -154,6 +156,7 @@ class MarketingRepository
         $stmt->bindValue(':titulo', $data['titulo']);
         $stmt->bindValue(':objetivos', ($data['objetivos'] ?? '') !== '' ? $data['objetivos'] : null);
         $stmt->bindValue(':escopo', $data['escopo']);
+        $stmt->bindValue(':documento_projeto', ($data['documento_projeto'] ?? '') !== '' ? $data['documento_projeto'] : null);
         $stmt->bindValue(':entregaveis', $data['entregaveis']);
         $stmt->bindValue(':cronograma', ($data['cronograma'] ?? '') !== '' ? $data['cronograma'] : null);
         $stmt->bindValue(':condicoes_comerciais', ($data['condicoes_comerciais'] ?? '') !== '' ? $data['condicoes_comerciais'] : null);
@@ -168,6 +171,59 @@ class MarketingRepository
         $stmt->bindValue(':data_previsao_fim', !empty($data['data_previsao_fim']) ? $data['data_previsao_fim'] : null);
         $stmt->bindValue(':id', $projectId, PDO::PARAM_INT);
         return $stmt->execute();
+    }
+
+    public function updateProjectDocument(int $projectId, string $conteudo): bool
+    {
+        $stmt = $this->db->prepare("
+            UPDATE mkt_projetos
+            SET documento_projeto = :conteudo, updated_at = NOW()
+            WHERE id = :id
+        ");
+        $stmt->bindValue(':conteudo', $conteudo !== '' ? $conteudo : null);
+        $stmt->bindValue(':id', $projectId, PDO::PARAM_INT);
+        return $stmt->execute();
+    }
+
+    public function getNextDocumentVersion(int $projectId): int
+    {
+        $stmt = $this->db->prepare("
+            SELECT COALESCE(MAX(versao), 0) + 1
+            FROM mkt_documento_revisoes
+            WHERE projeto_id = :projeto_id
+        ");
+        $stmt->bindValue(':projeto_id', $projectId, PDO::PARAM_INT);
+        $stmt->execute();
+        return max(1, (int)$stmt->fetchColumn());
+    }
+
+    public function addDocumentRevision(int $projectId, ?int $authorId, int $versao, ?string $resumo, string $conteudo): int
+    {
+        $stmt = $this->db->prepare("
+            INSERT INTO mkt_documento_revisoes (projeto_id, autor_id, versao, resumo_alteracao, conteudo_snapshot)
+            VALUES (:projeto_id, :autor_id, :versao, :resumo, :conteudo)
+        ");
+        $stmt->bindValue(':projeto_id', $projectId, PDO::PARAM_INT);
+        $stmt->bindValue(':autor_id', $authorId, $authorId === null ? PDO::PARAM_NULL : PDO::PARAM_INT);
+        $stmt->bindValue(':versao', $versao, PDO::PARAM_INT);
+        $stmt->bindValue(':resumo', ($resumo !== null && $resumo !== '') ? substr($resumo, 0, 255) : null);
+        $stmt->bindValue(':conteudo', $conteudo);
+        $stmt->execute();
+        return (int)$this->db->lastInsertId();
+    }
+
+    public function getDocumentRevisions(int $projectId): array
+    {
+        $stmt = $this->db->prepare("
+            SELECT r.*, COALESCE(u.nome, 'DevSolutio') AS autor_nome
+            FROM mkt_documento_revisoes r
+            LEFT JOIN users u ON u.id = r.autor_id
+            WHERE r.projeto_id = :projeto_id
+            ORDER BY r.versao DESC, r.id DESC
+        ");
+        $stmt->bindValue(':projeto_id', $projectId, PDO::PARAM_INT);
+        $stmt->execute();
+        return $stmt->fetchAll();
     }
 
     public function replacePlatforms(int $projectId, array $platforms): void

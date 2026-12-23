@@ -116,6 +116,10 @@ try {
     $controllerName = $controllerSlug !== '' ? ucfirst($controllerSlug) . 'Controller' : 'AuthController';
     $controllerClass = 'app\\Controllers\\' . $controllerName;
 
+    if (!empty($_SESSION['user_id'])) {
+        \Config\SchemaMigrator::ensureIfNeeded();
+    }
+
     dispatchController($controllerClass, $actionName, $params);
 } catch (Throwable $e) {
     error_log('Erro não tratado: ' . $e->getMessage() . ' em ' . $e->getFile() . ':' . $e->getLine());

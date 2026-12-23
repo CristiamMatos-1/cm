@@ -75,12 +75,26 @@ PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 ALTER TABLE `financeiro_contabil`
     MODIFY `status` ENUM('pendente', 'pago', 'cancelado') NOT NULL DEFAULT 'pendente';
 
--- 1.4 Índice em users.perfil para listagens rápidas
+-- 1.4 Índice em users.perfil e campos de observações interna (DevSolutio) e visível ao cliente
 SET @s := (SELECT IF(COUNT(*) = 0,
     'ALTER TABLE `users` ADD INDEX `idx_users_perfil` (`perfil`)',
     'DO 0')
     FROM information_schema.STATISTICS
     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND INDEX_NAME = 'idx_users_perfil');
+PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+
+SET @s := (SELECT IF(COUNT(*) = 0,
+    'ALTER TABLE `users` ADD COLUMN `observacoes_internas` TEXT NULL COMMENT ''Exclusivo DevSolutio (invisível ao cliente)''',
+    'DO 0')
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'observacoes_internas');
+PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+
+SET @s := (SELECT IF(COUNT(*) = 0,
+    'ALTER TABLE `users` ADD COLUMN `informacoes_cliente` TEXT NULL COMMENT ''Informações visíveis ao cliente em seu perfil e painel''',
+    'DO 0')
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'informacoes_cliente');
 PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 
 -- ---------------------------------------------------------------------
@@ -94,6 +108,7 @@ CREATE TABLE IF NOT EXISTS `mkt_projetos` (
     `titulo` VARCHAR(180) NOT NULL,
     `objetivos` TEXT NULL,
     `escopo` TEXT NOT NULL,
+    `documento_projeto` LONGTEXT NULL,
     `entregaveis` TEXT NOT NULL,
     `cronograma` TEXT NULL,
     `condicoes_comerciais` TEXT NULL,
@@ -122,6 +137,8 @@ CREATE TABLE IF NOT EXISTS `mkt_projetos` (
 -- Colunas adicionais em mkt_projetos (idempotente para bancos já migrados anteriormente)
 SET @s := (SELECT IF(COUNT(*) = 0, 'ALTER TABLE `mkt_projetos` ADD COLUMN `objetivos` TEXT NULL AFTER `titulo`', 'DO 0') FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mkt_projetos' AND COLUMN_NAME = 'objetivos');
 PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
+SET @s := (SELECT IF(COUNT(*) = 0, 'ALTER TABLE `mkt_projetos` ADD COLUMN `documento_projeto` LONGTEXT NULL AFTER `escopo`', 'DO 0') FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mkt_projetos' AND COLUMN_NAME = 'documento_projeto');
+PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 SET @s := (SELECT IF(COUNT(*) = 0, 'ALTER TABLE `mkt_projetos` ADD COLUMN `condicoes_comerciais` TEXT NULL AFTER `cronograma`', 'DO 0') FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mkt_projetos' AND COLUMN_NAME = 'condicoes_comerciais');
 PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 SET @s := (SELECT IF(COUNT(*) = 0, 'ALTER TABLE `mkt_projetos` ADD COLUMN `prazo_contrato_meses` INT UNSIGNED NULL DEFAULT 3 AFTER `condicoes_comerciais`', 'DO 0') FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mkt_projetos' AND COLUMN_NAME = 'prazo_contrato_meses');
@@ -135,6 +152,20 @@ PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 SET @s := (SELECT IF(COUNT(*) = 0, 'ALTER TABLE `mkt_projetos` ADD COLUMN `autorizado_por_nome` VARCHAR(150) NULL AFTER `token_aprovacao`', 'DO 0') FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mkt_projetos' AND COLUMN_NAME = 'autorizado_por_nome');
 PREPARE st FROM @s; EXECUTE st; DEALLOCATE PREPARE st;
 UPDATE `mkt_projetos` SET `valor_devsolutio` = `valor` WHERE `valor_devsolutio` = 0 AND `valor` > 0;
+
+CREATE TABLE IF NOT EXISTS `mkt_documento_revisoes` (
+    `id` INT AUTO_INCREMENT PRIMARY KEY,
+    `projeto_id` INT NOT NULL,
+    `autor_id` INT NULL,
+    `versao` INT UNSIGNED NOT NULL DEFAULT 1,
+    `resumo_alteracao` VARCHAR(255) NULL,
+    `conteudo_snapshot` LONGTEXT NOT NULL,
+    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX `idx_mkt_doc_rev_projeto_versao` (`projeto_id`, `versao`),
+    CONSTRAINT `fk_mkt_doc_rev_projeto` FOREIGN KEY (`projeto_id`) REFERENCES `mkt_projetos`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_mkt_doc_rev_autor` FOREIGN KEY (`autor_id`) REFERENCES `users`(`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `mkt_plataformas` (
     `id` INT AUTO_INCREMENT PRIMARY KEY,

@@ -6,7 +6,7 @@
         <div class="flex items-center justify-between">
             <div>
                 <p class="text-sm text-gray-500 font-medium">Meus Chamados</p>
-                <p class="text-3xl font-bold text-gray-800"><?= htmlspecialchars($totalChamados) ?></p>
+                <p class="text-3xl font-bold text-gray-800"><?= \app\Helpers\Security::esc($totalChamados) ?></p>
             </div>
             <div class="p-3 bg-blue-50 text-corpBlue-600 rounded-full">
                 <i class="fas fa-ticket-alt text-xl"></i>
@@ -18,14 +18,59 @@
         <div class="flex items-center justify-between">
             <div>
                 <p class="text-sm text-gray-500 font-medium">Contratos Ativos</p>
-                <p class="text-3xl font-bold text-gray-800">0</p>
+                <p class="text-3xl font-bold text-gray-800"><?= (int)($contratosAtivos ?? 0) ?></p>
             </div>
             <div class="p-3 bg-green-50 text-green-600 rounded-full">
                 <i class="fas fa-file-signature text-xl"></i>
             </div>
         </div>
     </div>
+
+    <a href="<?= BASE_URL ?>/m/marketing" class="bg-white rounded-lg shadow-sm p-6 border-l-4 border-indigo-500 hover:shadow transition-shadow block">
+        <div class="flex items-center justify-between">
+            <div>
+                <p class="text-sm text-gray-500 font-medium">Marketing Digital</p>
+                <p class="text-base font-bold text-indigo-700 mt-1">Ver Projetos &rarr;</p>
+            </div>
+            <div class="p-3 bg-indigo-50 text-indigo-600 rounded-full">
+                <i class="fas fa-bullhorn text-xl"></i>
+            </div>
+        </div>
+    </a>
+
+    <a href="<?= BASE_URL ?>/client/perfil" class="bg-white rounded-lg shadow-sm p-6 border-l-4 border-sky-500 hover:shadow transition-shadow block">
+        <div class="flex items-center justify-between">
+            <div>
+                <p class="text-sm text-gray-500 font-medium">Meu Perfil</p>
+                <p class="text-base font-bold text-sky-700 mt-1">Meus Dados &rarr;</p>
+            </div>
+            <div class="p-3 bg-sky-50 text-sky-600 rounded-full">
+                <i class="fas fa-id-card text-xl"></i>
+            </div>
+        </div>
+    </a>
 </div>
+
+<?php if (!empty($informacoesCliente)): ?>
+<!-- Informações da DevSolutio para o Cliente -->
+<div class="bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 rounded-lg shadow-sm p-6 mb-6">
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3">
+        <div class="flex items-center gap-2 text-blue-900">
+            <span class="w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center text-sm">
+                <i class="fas fa-info"></i>
+            </span>
+            <div>
+                <h2 class="text-base font-bold leading-tight">Informações Importantes da DevSolutio para Você</h2>
+                <p class="text-xs text-blue-700">Dados e orientações personalizadas do seu perfil de atendimento</p>
+            </div>
+        </div>
+        <a href="<?= BASE_URL ?>/client/perfil" class="text-xs font-semibold text-blue-700 hover:text-blue-900 underline">
+            Ver meu perfil completo
+        </a>
+    </div>
+    <div class="bg-white/90 border border-blue-100 rounded-md p-4 text-sm text-gray-700 leading-relaxed"><?= nl2br(\app\Helpers\Security::esc($informacoesCliente)) ?></div>
+</div>
+<?php endif; ?>
 
 <!-- Seção Principal -->
 <div class="bg-white rounded-lg shadow-sm p-6">

@@ -210,13 +210,19 @@ class AdminController extends Controller {
             'bairro' => Security::sanitizeInput($_POST['bairro'] ?? ''),
             'cidade' => Security::sanitizeInput($_POST['cidade'] ?? ''),
             'estado' => Security::sanitizeInput($_POST['estado'] ?? ''),
-            'responsavel_nome' => Security::sanitizeInput($_POST['responsavel_nome'] ?? '')
+            'responsavel_nome' => Security::sanitizeInput($_POST['responsavel_nome'] ?? ''),
+            'observacoes_internas' => trim(str_replace("\0", '', (string)($_POST['observacoes_internas'] ?? ''))),
+            'informacoes_cliente' => trim(str_replace("\0", '', (string)($_POST['informacoes_cliente'] ?? '')))
         ];
 
         $userModel = new UserModel();
-        $userModel->updateClient($id, $dados);
+        if ($userModel->updateClient($id, $dados)) {
+            $this->flash('success', 'Cadastro e anotações do cliente salvos com sucesso.');
+        } else {
+            $this->flash('error', 'Não foi possível atualizar os dados do cliente.');
+        }
 
-        $this->redirect('/admin/clientes');
+        $this->redirect('/admin/editarCliente/' . (int)$id);
     }
 
     public function excluirUsuario($id) {

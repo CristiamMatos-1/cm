@@ -106,6 +106,13 @@ use app\Helpers\UI;
                     </section>
                     <?php endif; ?>
 
+                    <?php if (!empty($projeto['documento_projeto'])): ?>
+                    <section>
+                        <h2 class="text-xs font-bold uppercase tracking-wider text-indigo-900 border-b pb-1.5 mb-2">Redação &amp; Planejamento Detalhado do Projeto</h2>
+                        <div class="p-4 bg-indigo-50/40 border border-indigo-100 rounded-xl whitespace-pre-wrap text-sm leading-relaxed text-gray-800"><?= Security::esc($projeto['documento_projeto']) ?></div>
+                    </section>
+                    <?php endif; ?>
+
                     <!-- 2. QUADRO FINANCEIRO TRANSPARENTE: DEVSOLUTIO VS PLATAFORMAS -->
                     <section class="space-y-4">
                         <h2 class="text-xs font-bold uppercase tracking-wider text-blue-900 border-b pb-1.5">Demonstrativo Financeiro Transparente</h2>

@@ -49,13 +49,14 @@ class MarketingController extends ModuleController
         AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN]);
 
         $this->renderModuleView('form', [
-            'title'            => 'Nova Proposta / Projeto de Marketing Digital',
-            'projeto'          => null,
-            'plataformas'      => [],
-            'clientes'         => $this->repo->getClients(),
-            'funcionarios'     => $this->repo->getStaff(),
-            'defaultCondicoes' => MarketingService::DEFAULT_CONDICOES,
-            'isEdit'           => false,
+            'title'              => 'Nova Proposta / Projeto de Marketing Digital',
+            'projeto'            => null,
+            'plataformas'        => [],
+            'clientes'           => $this->repo->getClients(),
+            'funcionarios'       => $this->repo->getStaff(),
+            'defaultCondicoes'   => MarketingService::DEFAULT_CONDICOES,
+            'defaultDocTemplate' => MarketingService::DEFAULT_DOCUMENT_TEMPLATE,
+            'isEdit'             => false,
         ]);
     }
 
@@ -69,13 +70,14 @@ class MarketingController extends ModuleController
         }
 
         $this->renderModuleView('form', [
-            'title'            => 'Editar Projeto de Marketing #' . (int)$project['id'],
-            'projeto'          => $project,
-            'plataformas'      => $this->repo->getPlatforms((int)$project['id']),
-            'clientes'         => $this->repo->getClients(),
-            'funcionarios'     => $this->repo->getStaff(),
-            'defaultCondicoes' => MarketingService::DEFAULT_CONDICOES,
-            'isEdit'           => true,
+            'title'              => 'Editar Projeto de Marketing #' . (int)$project['id'],
+            'projeto'            => $project,
+            'plataformas'        => $this->repo->getPlatforms((int)$project['id']),
+            'clientes'           => $this->repo->getClients(),
+            'funcionarios'       => $this->repo->getStaff(),
+            'defaultCondicoes'   => MarketingService::DEFAULT_CONDICOES,
+            'defaultDocTemplate' => MarketingService::DEFAULT_DOCUMENT_TEMPLATE,
+            'isEdit'             => true,
         ]);
     }
 
@@ -93,7 +95,7 @@ class MarketingController extends ModuleController
         $platforms = $this->extractPlatformsPayload();
         $milestones = $this->extractMilestonesPayload();
 
-        $projectId = $this->service->createProposal($dados, $platforms, $milestones);
+        $projectId = $this->service->createProposal($dados, $platforms, $milestones, (int)AuthMiddleware::userId());
         $this->flash('success', 'Proposta de Marketing #' . $projectId . ' criada com sucesso!');
         $this->redirect('/m/marketing/ver/' . $projectId);
     }
@@ -116,14 +118,14 @@ class MarketingController extends ModuleController
         }
 
         $platforms = $this->extractPlatformsPayload();
-        $this->service->updateProposal((int)$id, $dados, $platforms);
+        $this->service->updateProposal((int)$id, $dados, $platforms, (int)AuthMiddleware::userId());
 
         $this->flash('success', 'Proposta/Projeto de Marketing atualizado com sucesso!');
         $this->redirect('/m/marketing/ver/' . (int)$id);
     }
 
     /**
-     * Painel detalhado com valores DevSolutio vs Plataformas, autorização do cliente e timeline interativa (AJAX).
+     * Painel detalhado com valores DevSolutio vs Plataformas, redação viva, autorização do cliente e timeline interativa (AJAX).
      */
     public function ver(string $id): void
     {
@@ -144,19 +146,21 @@ class MarketingController extends ModuleController
         $done = count(array_filter($etapas, static fn($e) => $e['status'] === 'concluido'));
 
         $this->renderModuleView('ver', [
-            'title'            => 'Marketing: ' . $project['titulo'],
-            'projeto'          => $project,
-            'plataformas'      => $plataformas,
-            'resumoFinanceiro' => $resumoFinanceiro,
-            'etapas'           => $etapas,
-            'comentarios'      => $this->repo->getComments((int)$project['id']),
-            'anexos'           => $this->repo->getAttachments((int)$project['id']),
-            'aprovacoesLog'    => $this->repo->getApprovalLogs((int)$project['id']),
-            'progressPct'      => $total > 0 ? (int)round(($done / $total) * 100) : 0,
-            'isAdmin'          => AuthMiddleware::isAdmin(),
-            'etapaStatuses'    => MarketingService::ETAPA_STATUSES,
-            'projetoStatuses'  => MarketingService::PROJETO_STATUSES,
-            'approvalLink'     => Env::appUrl('m/marketing/proposta/' . rawurlencode($project['token_aprovacao'])),
+            'title'              => 'Marketing: ' . $project['titulo'],
+            'projeto'            => $project,
+            'plataformas'        => $plataformas,
+            'resumoFinanceiro'   => $resumoFinanceiro,
+            'etapas'             => $etapas,
+            'comentarios'        => $this->repo->getComments((int)$project['id']),
+            'anexos'             => $this->repo->getAttachments((int)$project['id']),
+            'aprovacoesLog'      => $this->repo->getApprovalLogs((int)$project['id']),
+            'revisoesDocumento'  => $this->repo->getDocumentRevisions((int)$project['id']),
+            'defaultDocTemplate' => MarketingService::DEFAULT_DOCUMENT_TEMPLATE,
+            'progressPct'        => $total > 0 ? (int)round(($done / $total) * 100) : 0,
+            'isAdmin'            => AuthMiddleware::isAdmin(),
+            'etapaStatuses'      => MarketingService::ETAPA_STATUSES,
+            'projetoStatuses'    => MarketingService::PROJETO_STATUSES,
+            'approvalLink'       => Env::appUrl('m/marketing/proposta/' . rawurlencode($project['token_aprovacao'])),
         ]);
     }
 
@@ -456,6 +460,59 @@ class MarketingController extends ModuleController
         ], 201);
     }
 
+    /**
+     * Endpoint JSON AJAX (e fallback POST): Salva a redação viva do projeto de Marketing e gera nova versão no histórico.
+     */
+    public function apiSalvarDocumento(string $projetoId): void
+    {
+        AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN]);
+        $this->requirePost();
+
+        $project = $this->repo->findById((int)$projetoId);
+        if (!$project) {
+            if ($this->isAjax()) {
+                $this->json(['success' => false, 'message' => 'Projeto de marketing não encontrado.'], 404);
+            }
+            $this->flash('error', 'Projeto de marketing não encontrado.');
+            $this->redirect('/m/marketing');
+        }
+
+        $body = $this->jsonInput();
+        $conteudo = trim(str_replace("\0", '', (string)($body['documento_projeto'] ?? $_POST['documento_projeto'] ?? '')));
+        $resumo = trim(str_replace("\0", '', (string)($body['resumo_alteracao'] ?? $_POST['resumo_alteracao'] ?? '')));
+
+        if ($conteudo === '') {
+            $msg = 'Escreva o conteúdo da redação do projeto antes de salvar.';
+            if ($this->isAjax()) {
+                $this->json(['success' => false, 'message' => $msg], 422);
+            }
+            $this->flash('error', $msg);
+            $this->redirect('/m/marketing/ver/' . (int)$projetoId);
+        }
+
+        try {
+            $rev = $this->service->saveProjectDocument((int)$projetoId, (int)AuthMiddleware::userId(), $conteudo, $resumo);
+            $rev['autor_nome'] = $_SESSION['user_name'] ?? 'DevSolutio';
+
+            if ($this->isAjax()) {
+                $this->json([
+                    'success'  => true,
+                    'message'  => 'Redação do projeto salva com sucesso (v' . $rev['versao'] . ')!',
+                    'revision' => $rev,
+                ]);
+            }
+
+            $this->flash('success', 'Redação do projeto salva com sucesso (v' . $rev['versao'] . ')!');
+            $this->redirect('/m/marketing/ver/' . (int)$projetoId);
+        } catch (\Throwable $e) {
+            if ($this->isAjax()) {
+                $this->json(['success' => false, 'message' => $e->getMessage()], 422);
+            }
+            $this->flash('error', $e->getMessage());
+            $this->redirect('/m/marketing/ver/' . (int)$projetoId);
+        }
+    }
+
     public function baixarAnexo(string $anexoId): void
     {
         AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN, AuthMiddleware::ROLE_CLIENTE]);
@@ -480,6 +537,7 @@ class MarketingController extends ModuleController
             'titulo'               => Security::sanitizeInput($_POST['titulo'] ?? ''),
             'objetivos'            => Security::sanitizeInput($_POST['objetivos'] ?? ''),
             'escopo'               => Security::sanitizeInput($_POST['escopo'] ?? ''),
+            'documento_projeto'    => trim(str_replace("\0", '', (string)($_POST['documento_projeto'] ?? ''))),
             'entregaveis'          => Security::sanitizeInput($_POST['entregaveis'] ?? ''),
             'cronograma'           => Security::sanitizeInput($_POST['cronograma'] ?? ''),
             'condicoes_comerciais' => Security::sanitizeInput($_POST['condicoes_comerciais'] ?? ''),

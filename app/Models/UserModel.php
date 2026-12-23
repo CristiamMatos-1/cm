@@ -82,10 +82,19 @@ class UserModel extends Model {
                     bairro = :bairro,
                     cidade = :cidade,
                     estado = :estado,
-                    responsavel_nome = :responsavel_nome
+                    responsavel_nome = :responsavel_nome,
+                    observacoes_internas = :observacoes_internas,
+                    informacoes_cliente = :informacoes_cliente
                 WHERE id = :id AND perfil = 'cliente'
             ");
             
+            $obsInternas = isset($data['observacoes_internas']) && $data['observacoes_internas'] !== ''
+                ? $data['observacoes_internas']
+                : null;
+            $infoCliente = isset($data['informacoes_cliente']) && $data['informacoes_cliente'] !== ''
+                ? $data['informacoes_cliente']
+                : null;
+
             $stmt->bindParam(':nome', $data['nome']);
             $stmt->bindParam(':email', $data['email']);
             $stmt->bindParam(':telefone', $data['telefone']);
@@ -97,12 +106,32 @@ class UserModel extends Model {
             $stmt->bindParam(':cidade', $data['cidade']);
             $stmt->bindParam(':estado', $data['estado']);
             $stmt->bindParam(':responsavel_nome', $data['responsavel_nome']);
-            $stmt->bindParam(':id', $id);
+            $stmt->bindValue(':observacoes_internas', $obsInternas, $obsInternas === null ? PDO::PARAM_NULL : PDO::PARAM_STR);
+            $stmt->bindValue(':informacoes_cliente', $infoCliente, $infoCliente === null ? PDO::PARAM_NULL : PDO::PARAM_STR);
+            $stmt->bindValue(':id', (int)$id, PDO::PARAM_INT);
             
             return $stmt->execute();
         } catch (Exception $e) {
             return false;
         }
+    }
+
+    /**
+     * Retorna exclusivamente os dados públicos/permitidos do cliente para exibição no Portal do Cliente.
+     * Nunca expõe senha, permissões ou observacoes_internas (exclusivas DevSolutio).
+     */
+    public function getClientPublicProfile($id) {
+        $stmt = $this->db->prepare("
+            SELECT id, nome, cpf_cnpj, email, telefone, responsavel_nome,
+                   cep, logradouro, numero, complemento, bairro, cidade, estado,
+                   informacoes_cliente, created_at
+            FROM users
+            WHERE id = :id AND perfil = 'cliente'
+            LIMIT 1
+        ");
+        $stmt->bindValue(':id', (int)$id, PDO::PARAM_INT);
+        $stmt->execute();
+        return $stmt->fetch() ?: null;
     }
     public function getUserByCpfCnpj($cpf_cnpj) {
         $stmt = $this->db->prepare("SELECT * FROM users WHERE cpf_cnpj = :cpf_cnpj LIMIT 1");

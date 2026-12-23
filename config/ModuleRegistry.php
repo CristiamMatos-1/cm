@@ -38,6 +38,7 @@ final class ModuleRegistry
         if ($role === AuthMiddleware::ROLE_CLIENTE) {
             return [
                 ['href' => '/client', 'icon' => 'fa-home', 'label' => 'Meu Painel', 'section' => 'Principal', 'match' => ['/client', '/client/index']],
+                ['href' => '/client/perfil', 'icon' => 'fa-id-card', 'label' => 'Meu Perfil', 'section' => 'Principal', 'match' => ['/client/perfil']],
                 ['href' => '/m/marketing', 'icon' => 'fa-bullhorn', 'label' => 'Projetos Marketing', 'section' => 'Serviços', 'match' => ['/m/marketing']],
                 ['href' => '/m/assistencia-tecnica', 'icon' => 'fa-laptop-medical', 'label' => 'Assistência Técnica (OS)', 'section' => 'Serviços', 'match' => ['/m/assistencia-tecnica']],
                 ['href' => '/client/chamados', 'icon' => 'fa-ticket-alt', 'label' => 'Meus Chamados', 'section' => 'Serviços', 'match' => ['/client/chamados', '/client/verchamado', '/client/novochamado']],

@@ -29,6 +29,8 @@ class MarketingService
 
     public const DEFAULT_CONDICOES = "1. Os honorários de gestão e implantação (setup) são pagos diretamente à DevSolutio conforme vencimento acordado.\n2. Os valores destinados às plataformas de anúncios e ferramentas (Meta Ads, Google Ads, etc.) são pagos diretamente pelo cliente às respectivas plataformas, não estando inclusos nos honorários da DevSolutio.\n3. O início da execução e veiculação das campanhas ocorre após a autorização desta proposta e liberação dos acessos necessários.\n4. Os relatórios de desempenho serão compartilhados periodicamente pelo painel em tempo real.";
 
+    public const DEFAULT_DOCUMENT_TEMPLATE = "## 1. Diagnóstico Inicial e Cenário Atual\n- Situação atual da marca, canais ativos e principais gargalos identificados:\n\n## 2. Público-Alvo e Persona\n- Perfil do cliente ideal, dores, desejos e região de atuação:\n\n## 3. Estratégia de Canais e Funil de Conversão\n- Topo, meio e fundo de funil (Meta Ads, Google Ads, Orgânico, Landing Page, WhatsApp):\n\n## 4. Planejamento de Campanhas, Criativos e Copy\n- Linhas editoriais, ofertas principais e anúncios em produção:\n\n## 5. Evolução e Ajustes com o Cliente\n- Registro de decisões de reuniões, testes A/B e otimizações aplicadas:\n\n## 6. Próximos Passos e Pendências\n- Ações previstas para a próxima semana/ciclo:";
+
     private MarketingRepository $repo;
 
     public function __construct(?MarketingRepository $repo = null)
@@ -113,15 +115,20 @@ class MarketingService
         ];
     }
 
-    public function createProposal(array $data, array $platformsInput, array $milestonesInput): int
+    public function createProposal(array $data, array $platformsInput, array $milestonesInput, ?int $authorId = null): int
     {
-        return Database::transaction(function () use ($data, $platformsInput, $milestonesInput): int {
+        return Database::transaction(function () use ($data, $platformsInput, $milestonesInput, $authorId): int {
             $normPlatforms = $this->normalizePlatforms($platformsInput);
             $data['valor_plataformas'] = $normPlatforms['total'];
             $data['token_aprovacao'] = bin2hex(random_bytes(32));
 
             $projectId = $this->repo->createProject($data);
             $this->repo->replacePlatforms($projectId, $normPlatforms['items']);
+
+            $docContent = trim((string)($data['documento_projeto'] ?? ''));
+            if ($docContent !== '') {
+                $this->repo->addDocumentRevision($projectId, $authorId, 1, 'Redação inicial do projeto', $docContent);
+            }
 
             $ordem = 1;
             $validMilestones = [];
@@ -168,13 +175,55 @@ class MarketingService
         });
     }
 
-    public function updateProposal(int $projectId, array $data, array $platformsInput): void
+    public function updateProposal(int $projectId, array $data, array $platformsInput, ?int $authorId = null): void
     {
-        Database::transaction(function () use ($projectId, $data, $platformsInput): void {
+        Database::transaction(function () use ($projectId, $data, $platformsInput, $authorId): void {
+            $existing = $this->repo->findById($projectId);
+            $prevDoc = trim((string)($existing['documento_projeto'] ?? ''));
+            $newDoc = trim((string)($data['documento_projeto'] ?? ''));
+
             $normPlatforms = $this->normalizePlatforms($platformsInput);
             $data['valor_plataformas'] = $normPlatforms['total'];
             $this->repo->updateProject($projectId, $data);
             $this->repo->replacePlatforms($projectId, $normPlatforms['items']);
+
+            if ($newDoc !== '' && $newDoc !== $prevDoc) {
+                $nextVer = $this->repo->getNextDocumentVersion($projectId);
+                $this->repo->addDocumentRevision($projectId, $authorId, $nextVer, 'Atualização via edição da proposta', $newDoc);
+            }
+        });
+    }
+
+    /**
+     * Salva a redação viva do projeto de Marketing Digital e registra nova versão no histórico (transação MySQL).
+     */
+    public function saveProjectDocument(int $projectId, int $authorId, string $conteudo, ?string $resumo = null): array
+    {
+        $cleanContent = trim(str_replace("\0", '', $conteudo));
+        $cleanResumo = $resumo !== null ? trim(str_replace("\0", '', $resumo)) : '';
+
+        return Database::transaction(function () use ($projectId, $authorId, $cleanContent, $cleanResumo): array {
+            $pdo = Database::connection();
+            $stmt = $pdo->prepare("SELECT id FROM mkt_projetos WHERE id = :id FOR UPDATE");
+            $stmt->bindValue(':id', $projectId, \PDO::PARAM_INT);
+            $stmt->execute();
+            if (!$stmt->fetch()) {
+                throw new RuntimeException('Projeto de marketing não encontrado.');
+            }
+
+            $this->repo->updateProjectDocument($projectId, $cleanContent);
+
+            $versao = $this->repo->getNextDocumentVersion($projectId);
+            $resumoFinal = $cleanResumo !== '' ? $cleanResumo : ($versao === 1 ? 'Redação inicial do projeto' : 'Atualização da redação do projeto');
+            $revId = $this->repo->addDocumentRevision($projectId, $authorId, $versao, $resumoFinal, $cleanContent);
+
+            return [
+                'revision_id'       => $revId,
+                'versao'            => $versao,
+                'resumo_alteracao'  => $resumoFinal,
+                'conteudo_snapshot' => $cleanContent,
+                'created_at'        => date('d/m/Y H:i'),
+            ];
         });
     }
 

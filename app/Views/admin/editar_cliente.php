@@ -81,9 +81,54 @@
                 </div>
             </div>
 
-            <div class="mt-8 flex justify-end">
-                <button type="submit" class="bg-corpBlue-600 text-white px-6 py-2 rounded shadow hover:bg-corpBlue-700 transition-colors">
-                    Salvar Alterações
+            <hr class="my-6 border-gray-200">
+            <div class="mb-4">
+                <h3 class="text-lg font-bold text-gray-800">Informações &amp; Anotações do Cliente</h3>
+                <p class="text-xs text-gray-500 mt-1">Separe claramente o que é uso interno da DevSolutio daquilo que o cliente verá no seu perfil ao entrar no sistema.</p>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <!-- Campo 1: Exclusivo DevSolutio -->
+                <div class="rounded-lg border-2 border-amber-300 bg-amber-50/70 p-4 flex flex-col">
+                    <div class="flex items-center justify-between gap-2 mb-2">
+                        <label for="observacoes_internas" class="text-sm font-bold text-amber-900 flex items-center gap-2">
+                            <i class="fas fa-lock text-amber-600"></i>
+                            Dados Internos — Exclusivo DevSolutio
+                        </label>
+                        <span class="px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide rounded-full bg-amber-200 text-amber-900">
+                            Privado
+                        </span>
+                    </div>
+                    <p class="text-xs text-amber-800 mb-3">
+                        Visível <strong>apenas</strong> para a equipe DevSolutio (Admin/Técnicos). O cliente <strong>nunca</strong> visualiza este conteúdo.
+                    </p>
+                    <textarea id="observacoes_internas" name="observacoes_internas" rows="7" placeholder="Ex.: Histórico comercial, particularidades técnicas da infraestrutura, contatos internos, observações estratégicas da conta..." class="w-full flex-1 px-3 py-2 text-sm bg-white border border-amber-300 rounded focus:outline-none focus:ring-2 focus:ring-amber-400"><?= \app\Helpers\Security::esc($cliente['observacoes_internas'] ?? '') ?></textarea>
+                </div>
+
+                <!-- Campo 2: Visível ao Cliente -->
+                <div class="rounded-lg border-2 border-blue-300 bg-blue-50/70 p-4 flex flex-col">
+                    <div class="flex items-center justify-between gap-2 mb-2">
+                        <label for="informacoes_cliente" class="text-sm font-bold text-blue-900 flex items-center gap-2">
+                            <i class="fas fa-eye text-blue-600"></i>
+                            Informações para o Cliente
+                        </label>
+                        <span class="px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide rounded-full bg-blue-200 text-blue-900">
+                            Portal do Cliente
+                        </span>
+                    </div>
+                    <p class="text-xs text-blue-800 mb-3">
+                        Exibido automaticamente no <strong>Perfil do Cliente</strong> e no painel ao entrar no sistema para acompanhar chamados.
+                    </p>
+                    <textarea id="informacoes_cliente" name="informacoes_cliente" rows="7" placeholder="Ex.: Horários de atendimento dedicados, SLA contratado, links úteis, instruções de suporte, avisos importantes para este cliente..." class="w-full flex-1 px-3 py-2 text-sm bg-white border border-blue-300 rounded focus:outline-none focus:ring-2 focus:ring-corpBlue-500"><?= \app\Helpers\Security::esc($cliente['informacoes_cliente'] ?? '') ?></textarea>
+                </div>
+            </div>
+
+            <div class="mt-8 flex justify-end gap-3">
+                <a href="<?= BASE_URL ?>/admin/clientes" class="px-4 py-2 border border-gray-300 text-gray-700 rounded hover:bg-gray-50 transition-colors">
+                    Voltar à Lista
+                </a>
+                <button type="submit" class="bg-corpBlue-600 text-white px-6 py-2 rounded shadow hover:bg-corpBlue-700 transition-colors font-medium">
+                    <i class="fas fa-save mr-1"></i> Salvar Alterações
                 </button>
             </div>
         </form>

@@ -99,6 +99,22 @@ $condicoesVal = $isEdit ? ($projeto['condicoes_comerciais'] ?? $defaultCondicoes
             </div>
         </div>
 
+        <!-- BLOCO 1B: REDAÇÃO DO PROJETO (DOCUMENTO VIVO) -->
+        <div class="bg-white rounded-xl shadow-sm border-2 border-indigo-100 p-6 space-y-3">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b pb-2">
+                <div>
+                    <h3 class="text-base font-bold text-indigo-900">
+                        <i class="fas fa-pen-fancy text-indigo-600 mr-2"></i> Redação do Projeto de Marketing Digital (Documento Vivo)
+                    </h3>
+                    <p class="text-xs text-gray-500">Espaço dedicado para redigir o planejamento completo e continuar editando conforme o desenvolvimento caminha com o cliente (cada edição gera histórico de versões no painel do projeto).</p>
+                </div>
+                <button type="button" id="btn-insert-doc-template-form" class="text-xs bg-indigo-50 text-indigo-700 border border-indigo-200 px-3 py-1.5 rounded-lg hover:bg-indigo-100 font-semibold shrink-0">
+                    <i class="fas fa-magic mr-1"></i> Inserir Modelo Estruturado
+                </button>
+            </div>
+            <textarea id="form-documento-projeto" name="documento_projeto" rows="9" placeholder="Redija aqui o diagnóstico, persona, estratégia de funil, campanhas, pauta de conteúdo e decisões alinhadas com o cliente..." class="w-full px-3.5 py-2.5 text-sm border border-indigo-200 rounded-lg focus:ring-2 focus:ring-indigo-500 leading-relaxed font-sans"><?= Security::esc($projeto['documento_projeto'] ?? '') ?></textarea>
+        </div>
+
         <!-- BLOCO 2: VALORES PAGOS À DEVSOLUTIO -->
         <div class="bg-white rounded-xl shadow-sm border-2 border-blue-100 p-6 space-y-4">
             <div class="flex items-center justify-between border-b pb-2">
@@ -350,6 +366,18 @@ $condicoesVal = $isEdit ? ($projeto['condicoes_comerciais'] ?? $defaultCondicoes
             <div class="md:col-span-4"><input type="text" name="etapa_descricao[]" placeholder="Descrição da etapa" class="w-full px-3 py-2 text-sm border border-gray-300 rounded bg-white"></div>
         `;
         container.appendChild(row);
+    });
+
+    const defaultDocTemplate = <?= Security::jsonForScript($defaultDocTemplate ?? '') ?>;
+    document.getElementById('btn-insert-doc-template-form')?.addEventListener('click', function () {
+        const ta = document.getElementById('form-documento-projeto');
+        if (!ta || !defaultDocTemplate) return;
+        if (ta.value.trim() === '') {
+            ta.value = defaultDocTemplate;
+        } else {
+            ta.value = ta.value.trimEnd() + '\n\n' + defaultDocTemplate;
+        }
+        ta.focus();
     });
 
     recalcPreview();

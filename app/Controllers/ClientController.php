@@ -4,6 +4,7 @@ namespace app\Controllers;
 use app\Models\ChamadoModel;
 use app\Models\FinanceiroModel;
 use app\Models\ConfigModel;
+use app\Models\UserModel;
 use app\Helpers\Security;
 use app\Helpers\UploadHelper;
 
@@ -63,25 +64,58 @@ class ClientController extends Controller {
     }
 
     public function index() {
+        $clienteId = (int)$_SESSION['user_id'];
         $chamadoModel = new ChamadoModel();
+        $userModel = new UserModel();
+        $financeiroModel = new FinanceiroModel();
         
-        $totalChamados = $chamadoModel->countByCliente($_SESSION['user_id']);
-        $ultimosChamados = $chamadoModel->getLatestByCliente($_SESSION['user_id']);
+        $totalChamados = $chamadoModel->countByCliente($clienteId);
+        $ultimosChamados = $chamadoModel->getLatestByCliente($clienteId);
+        $clientePerfil = $userModel->getClientPublicProfile($clienteId);
+        $contratos = $financeiroModel->getContratosByCliente($clienteId);
+        $contratosAtivos = 0;
+        foreach ($contratos as $c) {
+            if (($c['status'] ?? '') === 'ativo') {
+                $contratosAtivos++;
+            }
+        }
 
         $this->view('dashboard/client', [
             'title' => 'Painel do Cliente',
             'totalChamados' => $totalChamados,
-            'ultimosChamados' => $ultimosChamados
+            'contratosAtivos' => $contratosAtivos,
+            'ultimosChamados' => $ultimosChamados,
+            'clientePerfil' => $clientePerfil,
+            'informacoesCliente' => trim((string)($clientePerfil['informacoes_cliente'] ?? ''))
+        ]);
+    }
+
+    public function perfil() {
+        $clienteId = (int)$_SESSION['user_id'];
+        $userModel = new UserModel();
+        $chamadoModel = new ChamadoModel();
+
+        $clientePerfil = $userModel->getClientPublicProfile($clienteId);
+
+        $this->view('client/perfil', [
+            'title' => 'Meu Perfil',
+            'perfil' => $clientePerfil,
+            'informacoesCliente' => trim((string)($clientePerfil['informacoes_cliente'] ?? '')),
+            'totalChamados' => $chamadoModel->countByCliente($clienteId)
         ]);
     }
 
     public function chamados() {
+        $clienteId = (int)$_SESSION['user_id'];
         $chamadoModel = new ChamadoModel();
-        $meusChamados = $chamadoModel->getLatestByCliente($_SESSION['user_id'], 50); // Pega os últimos 50
+        $userModel = new UserModel();
+        $meusChamados = $chamadoModel->getLatestByCliente($clienteId, 50); // Pega os últimos 50
+        $clientePerfil = $userModel->getClientPublicProfile($clienteId);
 
         $this->view('client/chamados_list', [
             'title' => 'Meus Chamados',
-            'chamados' => $meusChamados
+            'chamados' => $meusChamados,
+            'informacoesCliente' => trim((string)($clientePerfil['informacoes_cliente'] ?? ''))
         ]);
     }
 
