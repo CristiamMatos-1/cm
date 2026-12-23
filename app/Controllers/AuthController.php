@@ -19,6 +19,14 @@ class AuthController extends Controller {
 
     public function login() {
         $this->requirePost();
+
+        if (\Config\AuthMiddleware::isLoginRateLimited()) {
+            $this->view('auth/login', [
+                'csrf_token' => Security::generateCsrfToken(),
+                'error' => 'Muitas tentativas de login. Aguarde alguns minutos e tente novamente.'
+            ]);
+            return;
+        }
         
         $cpf_cnpj = Security::sanitizeInput($_POST['cpf_cnpj'] ?? '');
         $senha = $_POST['senha'] ?? '';
@@ -27,15 +35,24 @@ class AuthController extends Controller {
         $user = $userModel->getUserByCpfCnpj($cpf_cnpj);
 
         if ($user && password_verify($senha, $user['senha'])) {
-            // Prevenção de Fixation de Sessão
-            session_regenerate_id(true);
+            \Config\AuthMiddleware::clearFailedLogins();
 
-            $_SESSION['user_id'] = $user['id'];
+            // Rehash transparente para Argon2id se a senha ainda usar algoritmo antigo
+            if (Security::passwordNeedsRehash($user['senha'])) {
+                $userModel->updatePasswordHash($user['id'], Security::hashPassword($senha));
+            }
+
+            // Prevenção de Fixation de Sessão e rotação de CSRF
+            session_regenerate_id(true);
+            Security::rotateCsrfToken();
+
+            $_SESSION['user_id'] = (int)$user['id'];
             $_SESSION['user_name'] = $user['nome'];
             $_SESSION['user_type'] = $user['perfil'];
 
             $this->redirectDashboard($user['perfil']);
         } else {
+            \Config\AuthMiddleware::recordFailedLogin();
             // Credenciais inválidas
             $this->view('auth/login', [
                 'csrf_token' => Security::generateCsrfToken(),
@@ -57,7 +74,7 @@ class AuthController extends Controller {
         $senha = $_POST['reg_senha'] ?? '';
         
         // Validação básica
-        if (empty($dados['cpf_cnpj']) || empty($dados['nome']) || empty($senha)) {
+        if (empty($dados['cpf_cnpj']) || empty($dados['nome']) || empty($dados['email']) || empty($senha)) {
             $this->view('auth/login', [
                 'csrf_token' => Security::generateCsrfToken(),
                 'error' => 'Por favor, preencha todos os campos obrigatórios.'
@@ -73,7 +90,7 @@ class AuthController extends Controller {
             return;
         }
 
-        if (!empty($dados['email']) && !filter_var($dados['email'], FILTER_VALIDATE_EMAIL)) {
+        if (!filter_var($dados['email'], FILTER_VALIDATE_EMAIL)) {
             $this->view('auth/login', [
                 'csrf_token' => Security::generateCsrfToken(),
                 'error' => 'Informe um e-mail válido.'
@@ -81,15 +98,15 @@ class AuthController extends Controller {
             return;
         }
 
-        $dados['senha_hash'] = password_hash($senha, PASSWORD_BCRYPT, ['cost' => 12]);
+        $dados['senha_hash'] = Security::hashPassword($senha);
 
         $userModel = new UserModel();
         
-        // Verifica se já existe
-        if ($userModel->getUserByCpfCnpj($dados['cpf_cnpj'])) {
+        // Verifica se CPF/CNPJ ou E-mail já existem
+        if ($userModel->getUserByCpfCnpj($dados['cpf_cnpj']) || $userModel->getUserByEmail($dados['email'])) {
             $this->view('auth/login', [
                 'csrf_token' => Security::generateCsrfToken(),
-                'error' => 'Este CPF/CNPJ já está cadastrado no sistema.'
+                'error' => 'Este CPF/CNPJ ou e-mail já está cadastrado no sistema.'
             ]);
             return;
         }
@@ -98,7 +115,8 @@ class AuthController extends Controller {
             // Sucesso no cadastro, faz login automático
             $user = $userModel->getUserByCpfCnpj($dados['cpf_cnpj']);
             session_regenerate_id(true);
-            $_SESSION['user_id'] = $user['id'];
+            Security::rotateCsrfToken();
+            $_SESSION['user_id'] = (int)$user['id'];
             $_SESSION['user_name'] = $user['nome'];
             $_SESSION['user_type'] = $user['perfil'];
             
@@ -112,7 +130,23 @@ class AuthController extends Controller {
     }
 
     public function logout() {
-        session_unset();
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+            $this->requirePost();
+        }
+
+        $_SESSION = [];
+        if (ini_get('session.use_cookies')) {
+            $params = session_get_cookie_params();
+            setcookie(
+                session_name(),
+                '',
+                time() - 42000,
+                $params['path'] ?? '/',
+                $params['domain'] ?? '',
+                (bool)($params['secure'] ?? false),
+                (bool)($params['httponly'] ?? true)
+            );
+        }
         session_destroy();
         $this->redirect('/auth');
     }

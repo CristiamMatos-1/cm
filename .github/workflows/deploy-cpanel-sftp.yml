@@ -18,6 +18,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Setup PHP & Composer
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.1'
+          extensions: pdo_mysql, curl, fileinfo, openssl, mbstring, dom, gd
+          tools: composer:v2
+
+      - name: Install Composer dependencies (PHPMailer, Dompdf, phpdotenv)
+        run: composer install --no-dev --optimize-autoloader --no-interaction --prefer-dist
+
       - name: Install lftp
         run: sudo apt-get update && sudo apt-get install -y lftp
 
@@ -52,9 +62,14 @@ jobs:
               mirror -R --delete --verbose \
                 --exclude-glob .git* \
                 --exclude-glob .github \
+                --exclude-glob .env \
+                --exclude-glob '.env.*' \
                 --exclude-glob error_log \
                 --exclude-glob '*.zip' \
                 --exclude uploads/* \
+                --exclude storage/certs/* \
+                --exclude storage/logs/* \
+                --exclude storage/uploads/* \
                 . '$SFTP_REMOTE_DIR';
               bye
             "

@@ -1,61 +1,21 @@
 <?php
-$userType = $_SESSION['user_type'] ?? 'cliente';
+use app\Helpers\Security;
+use Config\AuthMiddleware;
+use Config\ModuleRegistry;
+
+$userType = AuthMiddleware::role() ?: ($_SESSION['user_type'] ?? 'cliente');
 
 $requestPath = parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) ?: '';
-if (strpos($requestPath, BASE_URL) === 0) {
+if (BASE_URL !== '' && strpos($requestPath, BASE_URL) === 0) {
     $requestPath = substr($requestPath, strlen(BASE_URL));
 }
-$pathParts = array_values(array_filter(explode('/', strtolower(trim($requestPath, '/')))));
-$currentController = $pathParts[0] ?? '';
-$currentAction = $pathParts[1] ?? 'index';
-
-// [href, ícone, rótulo, controlador, [ações que mantêm o item ativo]]
-$menu = [];
-
-if ($userType === 'cliente') {
-    $menu = [
-        ['/client', 'fa-home', 'Meu Painel', 'client', ['index']],
-        ['/client/chamados', 'fa-ticket-alt', 'Meus Chamados', 'client', ['chamados', 'verchamado', 'novochamado']],
-        ['/client/orcamentos', 'fa-hand-holding-usd', 'Meus Orçamentos', 'client', ['orcamentos']],
-        ['/client/contratos', 'fa-file-signature', 'Contratos & NF', 'client', ['contratos']],
-        ['/client/patrimonio', 'fa-desktop', 'Meu Patrimônio', 'client', ['patrimonio']],
-    ];
-} elseif ($userType === 'tecnico') {
-    $perms = [];
-    $userModel = new \app\Models\UserModel();
-    $loggedUser = $userModel->getUserById($_SESSION['user_id']);
-    $perms = json_decode($loggedUser['permissoes'] ?? '[]', true) ?: [];
-
-    $menu[] = ['/tech', 'fa-home', 'Início', 'tech', ['index']];
-    $menu[] = ['/tech/chamados', 'fa-list', 'Fila de Chamados', 'tech', ['chamados', 'chamadoview']];
-    if (in_array('abrir_chamado_admin', $perms, true)) {
-        $menu[] = ['/admin/chamados', 'fa-headset', 'Todos os Chamados', 'admin', ['chamados', 'editarchamado']];
-    }
-    if (in_array('criar_orcamento', $perms, true)) {
-        $menu[] = ['/admin/orcamentos', 'fa-hand-holding-usd', 'Orçamentos', 'admin', ['orcamentos', 'novoorcamento', 'editarorcamento']];
-    }
-    if (in_array('acesso_financeiro', $perms, true)) {
-        $menu[] = ['/admin/contabil', 'fa-file-invoice-dollar', 'Financeiro Contábil', 'admin', ['contabil']];
-    }
-    if (in_array('gerar_relatorios', $perms, true)) {
-        $menu[] = ['/admin/relatorios', 'fa-chart-bar', 'Relatórios', 'admin', ['relatorios']];
-    }
-} elseif ($userType === 'admin') {
-    $menu = [
-        ['/admin', 'fa-chart-pie', 'Visão Geral', 'admin', ['index', 'dashboard']],
-        ['/admin/chamados', 'fa-tasks', 'Todos Chamados', 'admin', ['chamados', 'editarchamado']],
-        ['/admin/servicoAvulso', 'fa-plus-circle', 'Criar Chamado Avulso', 'admin', ['servicoavulso']],
-        ['/admin/servicosAvulsos', 'fa-concierge-bell', 'Serviços Avulsos', 'admin', ['servicosavulsos', 'novoservicoavulso', 'editarservicoavulso']],
-        ['/admin/orcamentos', 'fa-hand-holding-usd', 'Orçamentos', 'admin', ['orcamentos', 'novoorcamento', 'editarorcamento']],
-        ['/admin/relatorios', 'fa-print', 'Relatórios e Balanço', 'admin', ['relatorios']],
-        ['/admin/clientes', 'fa-users', 'Clientes', 'admin', ['clientes', 'editarcliente']],
-        ['/admin/projetos', 'fa-project-diagram', 'Eng. de Software', 'admin', ['projetos', 'novoprojeto', 'editarprojeto']],
-        ['/admin/financeiro', 'fa-file-signature', 'Contratos e NF', 'admin', ['financeiro', 'novocontrato', 'editarcontrato', 'novanota', 'editarnota']],
-        ['/admin/contabil', 'fa-file-invoice-dollar', 'Financeiro Contábil', 'admin', ['contabil']],
-        ['/admin/usuarios', 'fa-user-shield', 'Usuários & Permissões', 'admin', ['usuarios', 'novousuario', 'editarusuario']],
-        ['/admin/configuracoes', 'fa-cogs', 'Configurações', 'admin', ['configuracoes', 'novoativo']],
-    ];
+$normalizedPath = '/' . ltrim(strtolower(rtrim($requestPath, '/')), '/');
+if ($normalizedPath === '') {
+    $normalizedPath = '/';
 }
+
+$menuItems = ModuleRegistry::menuForCurrentUser();
+$lastSection = null;
 ?>
 <!-- Mobile Overlay -->
 <div id="sidebar-overlay" class="fixed inset-0 bg-gray-900/50 z-20 hidden md:hidden"></div>
@@ -67,21 +27,37 @@ if ($userType === 'cliente') {
         <span class="text-2xl font-extrabold tracking-wider">ITSM<span class="text-blue-300">Pro</span></span>
     </div>
 
-    <nav class="flex-1 overflow-y-auto space-y-1" aria-label="Menu principal">
-        <?php foreach ($menu as [$href, $icon, $label, $controller, $actions]):
-            $active = ($currentController === $controller && in_array($currentAction, $actions, true));
+    <nav class="flex-1 overflow-y-auto space-y-1 px-1" aria-label="Menu principal">
+        <?php foreach ($menuItems as $item):
+            $section = $item['section'] ?? '';
+            if ($section !== '' && $section !== $lastSection):
+                $lastSection = $section;
         ?>
-            <a href="<?= BASE_URL . $href ?>"
-               class="flex items-center py-2.5 px-4 rounded transition duration-200 hover:bg-corpBlue-700 hover:text-white text-sm <?= $active ? 'bg-corpBlue-700 font-semibold' : 'text-blue-50' ?>"
+            <div class="px-3 pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-blue-300/80">
+                <?= Security::esc($section) ?>
+            </div>
+        <?php endif;
+            $active = false;
+            foreach (($item['match'] ?? []) as $prefix) {
+                $p = strtolower($prefix);
+                if ($normalizedPath === $p || strpos($normalizedPath, $p . '/') === 0) {
+                    $active = true;
+                    break;
+                }
+            }
+        ?>
+            <a href="<?= Security::esc(BASE_URL . $item['href']) ?>"
+               class="flex items-center py-2.5 px-3 rounded transition duration-200 hover:bg-corpBlue-700 hover:text-white text-sm <?= $active ? 'bg-corpBlue-700 font-semibold text-white' : 'text-blue-50' ?>"
                <?= $active ? 'aria-current="page"' : '' ?>>
-                <i class="fas <?= $icon ?> mr-3 w-5 text-center"></i> <?= htmlspecialchars($label) ?>
+                <i class="fas <?= Security::esc($item['icon']) ?> mr-3 w-5 text-center"></i>
+                <span class="truncate"><?= Security::esc($item['label']) ?></span>
             </a>
         <?php endforeach; ?>
     </nav>
 
     <div class="px-4 py-3 mt-4 border-t border-corpBlue-700 text-sm">
         <p class="text-blue-200 text-xs">Logado como:</p>
-        <p class="font-bold truncate"><?= htmlspecialchars($_SESSION['user_name'] ?? '') ?></p>
-        <p class="text-xs text-blue-300 uppercase mt-1"><?= htmlspecialchars($userType) ?></p>
+        <p class="font-bold truncate"><?= Security::esc($_SESSION['user_name'] ?? '') ?></p>
+        <p class="text-xs text-blue-300 uppercase mt-1"><?= Security::esc($userType) ?></p>
     </div>
 </aside>

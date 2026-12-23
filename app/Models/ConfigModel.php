@@ -85,25 +85,41 @@ class ConfigModel extends Model {
         $existing = $this->getCompanyInfo();
         $logo = $data['logo_url'] ?? null;
 
+        $cols = $this->db->query("SHOW COLUMNS FROM companies")->fetchAll(\PDO::FETCH_COLUMN);
+        $hasContactCols = in_array('telefone', $cols, true)
+            && in_array('email_contato', $cols, true)
+            && in_array('endereco_completo', $cols, true);
+
+        $fields = [
+            'razao_social' => $data['razao_social'],
+            'cnpj' => $data['cnpj'],
+            'matriz_filial' => $data['matriz_filial'],
+        ];
+        if ($hasContactCols) {
+            $fields['telefone'] = $data['telefone'] ?? null;
+            $fields['email_contato'] = $data['email_contato'] ?? null;
+            $fields['endereco_completo'] = $data['endereco_completo'] ?? null;
+        }
+        if ($logo) {
+            $fields['logo_url'] = $logo;
+        }
+
         if ($existing) {
-            $sql = "UPDATE companies SET razao_social = :razao_social, cnpj = :cnpj, matriz_filial = :matriz_filial";
-            if ($logo) {
-                $sql .= ", logo_url = :logo_url";
+            $sets = [];
+            foreach (array_keys($fields) as $col) {
+                $sets[] = "{$col} = :{$col}";
             }
-            $sql .= " WHERE id = :id";
+            $sql = "UPDATE companies SET " . implode(', ', $sets) . " WHERE id = :id";
             $stmt = $this->db->prepare($sql);
             $stmt->bindValue(':id', (int)$existing['id'], \PDO::PARAM_INT);
         } else {
-            $stmt = $this->db->prepare($logo
-                ? "INSERT INTO companies (razao_social, cnpj, matriz_filial, logo_url) VALUES (:razao_social, :cnpj, :matriz_filial, :logo_url)"
-                : "INSERT INTO companies (razao_social, cnpj, matriz_filial) VALUES (:razao_social, :cnpj, :matriz_filial)");
+            $colNames = implode(', ', array_keys($fields));
+            $placeholders = implode(', ', array_map(static fn($c) => ':' . $c, array_keys($fields)));
+            $stmt = $this->db->prepare("INSERT INTO companies ({$colNames}) VALUES ({$placeholders})");
         }
 
-        $stmt->bindValue(':razao_social', $data['razao_social']);
-        $stmt->bindValue(':cnpj', $data['cnpj']);
-        $stmt->bindValue(':matriz_filial', $data['matriz_filial']);
-        if ($logo) {
-            $stmt->bindValue(':logo_url', $logo);
+        foreach ($fields as $col => $val) {
+            $stmt->bindValue(':' . $col, $val);
         }
 
         return $stmt->execute();

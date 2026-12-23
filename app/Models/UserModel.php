@@ -207,6 +207,16 @@ class UserModel extends Model {
     }
 
     /**
+     * Atualiza apenas o hash da senha (ex.: migração transparente para Argon2id).
+     */
+    public function updatePasswordHash($id, $newHash) {
+        $stmt = $this->db->prepare("UPDATE users SET senha = :senha WHERE id = :id");
+        $stmt->bindValue(':senha', $newHash);
+        $stmt->bindValue(':id', (int)$id, PDO::PARAM_INT);
+        return $stmt->execute();
+    }
+
+    /**
      * Exclui um usuário
      */
     public function deleteUser($id) {

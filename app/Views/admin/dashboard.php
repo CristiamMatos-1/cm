@@ -167,18 +167,18 @@
                         <p class="text-sm font-medium text-gray-800">#<?= $ticket['id'] ?></p>
                         <p class="text-xs text-gray-600 mt-1"><?= htmlspecialchars($ticket['cliente_nome']) ?></p>
                         <p class="text-xs text-gray-600">Status: 
-                            <span class="font-semibold">
-                                <?php 
-                                $statusColors = [
-                                    'aberto' => 'text-blue-600',
-                                    'andamento' => 'text-yellow-600',
-                                    'em_analise' => 'text-purple-600',
-                                    'finalizado' => 'text-green-600',
-                                    'rejeitado' => 'text-red-600',
-                                ];
-                                echo $statusColors[$ticket['status']] ?? 'text-gray-600';
-                                echo ucfirst(str_replace('_', ' ', $ticket['status']));
-                                ?>
+                            <?php
+                            $statusColors = [
+                                'aberto' => 'text-blue-600',
+                                'andamento' => 'text-yellow-600',
+                                'em_analise' => 'text-purple-600',
+                                'finalizado' => 'text-green-600',
+                                'rejeitado' => 'text-red-600',
+                            ];
+                            $tColor = $statusColors[$ticket['status']] ?? 'text-gray-600';
+                            ?>
+                            <span class="font-semibold <?= $tColor ?>">
+                                <?= \app\Helpers\Security::esc(ucfirst(str_replace('_', ' ', (string)$ticket['status']))) ?>
                             </span>
                         </p>
                     </div>
@@ -197,20 +197,20 @@
             <div class="space-y-3 max-h-96 overflow-y-auto">
                 <?php foreach ($recentBudgets as $budget): ?>
                     <div class="p-3 bg-gray-50 rounded border-l-2 border-green-500">
-                        <p class="text-sm font-medium text-gray-800"><?= htmlspecialchars($budget['titulo']) ?></p>
-                        <p class="text-xs text-gray-600 mt-1"><?= htmlspecialchars($budget['cliente_nome']) ?></p>
+                        <p class="text-sm font-medium text-gray-800"><?= \app\Helpers\Security::esc($budget['titulo']) ?></p>
+                        <p class="text-xs text-gray-600 mt-1"><?= \app\Helpers\Security::esc($budget['cliente_nome']) ?></p>
                         <p class="text-xs text-gray-600">Status: 
-                            <span class="font-semibold">
-                                <?php 
-                                $budgetStatusColors = [
-                                    'pendente' => 'text-orange-600',
-                                    'aprovado' => 'text-green-600',
-                                    'rejeitado' => 'text-red-600',
-                                    'expirado' => 'text-gray-600',
-                                ];
-                                echo $budgetStatusColors[$budget['status']] ?? 'text-gray-600';
-                                echo ucfirst(str_replace('_', ' ', $budget['status']));
-                                ?>
+                            <?php
+                            $budgetStatusColors = [
+                                'pendente' => 'text-orange-600',
+                                'aprovado' => 'text-green-600',
+                                'rejeitado' => 'text-red-600',
+                                'expirado' => 'text-gray-600',
+                            ];
+                            $bColor = $budgetStatusColors[$budget['status']] ?? 'text-gray-600';
+                            ?>
+                            <span class="font-semibold <?= $bColor ?>">
+                                <?= \app\Helpers\Security::esc(ucfirst(str_replace('_', ' ', (string)$budget['status']))) ?>
                             </span>
                         </p>
                         <p class="text-xs text-gray-600 mt-1">R$ <?= number_format($budget['valor_total'], 2, ',', '.') ?></p>
@@ -225,7 +225,7 @@
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script>
     // Budget Status Chart
-    const budgetData = <?= json_encode($budgetsByStatus) ?>;
+    const budgetData = <?= \app\Helpers\Security::jsonForScript($budgetsByStatus) ?>;
     const budgetCtx = document.getElementById('budgetChart').getContext('2d');
     new Chart(budgetCtx, {
         type: 'doughnut',
@@ -263,7 +263,7 @@
     });
 
     // Tickets by Client Chart
-    const ticketsData = <?= json_encode($ticketsByClient) ?>;
+    const ticketsData = <?= \app\Helpers\Security::jsonForScript($ticketsByClient) ?>;
     if (ticketsData.length > 0) {
         const ticketsCtx = document.getElementById('ticketsChart').getContext('2d');
         new Chart(ticketsCtx, {

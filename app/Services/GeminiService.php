@@ -2,24 +2,22 @@
 
 namespace app\Services;
 
+use Config\Env;
+
 class GeminiService {
     private $apiKey;
     private $apiUrl = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent';
 
     public function __construct($apiKey = null) {
-        // A chave da API deve ser definida no ambiente (ex: arquivo .env)
-        $this->apiKey = $apiKey ?? getenv('GEMINI_API_KEY');
+        $this->apiKey = $apiKey ?? Env::get('GEMINI_API_KEY', '');
     }
 
     /**
      * Analisa o problema do chamado e retorna sugestões usando o Google Gemini
-     *
-     * @param string $descricaoProblema A descrição relatada pelo cliente
-     * @return string A resposta gerada pela IA
      */
     public function analyzeTicket($descricaoProblema) {
         if (empty($this->apiKey)) {
-            return "Erro: Chave de API do Gemini não configurada.";
+            return "Erro: Chave de API do Gemini não configurada no .env (GEMINI_API_KEY).";
         }
 
         $prompt = "Atue como um Consultor Técnico Sênior de TI. " .
@@ -36,25 +34,32 @@ class GeminiService {
             ]
         ];
 
-        $ch = curl_init($this->apiUrl . '?key=' . $this->apiKey);
-        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-        curl_setopt($ch, CURLOPT_POST, true);
-        curl_setopt($ch, CURLOPT_HTTPHEADER, [
-            'Content-Type: application/json'
+        $ch = curl_init($this->apiUrl);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_POST           => true,
+            CURLOPT_CONNECTTIMEOUT => 10,
+            CURLOPT_TIMEOUT        => 30,
+            CURLOPT_SSL_VERIFYPEER => true,
+            CURLOPT_HTTPHEADER     => [
+                'Content-Type: application/json',
+                'x-goog-api-key: ' . $this->apiKey,
+            ],
+            CURLOPT_POSTFIELDS     => json_encode($data, JSON_UNESCAPED_UNICODE),
         ]);
-        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($data));
 
         $response = curl_exec($ch);
-        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $curlErr = curl_error($ch);
         curl_close($ch);
 
-        if ($httpCode !== 200) {
-            error_log("Erro na API do Gemini: " . $response);
+        if ($response === false || $httpCode !== 200) {
+            error_log("Erro na API do Gemini (HTTP {$httpCode}): " . ($curlErr ?: (string)$response));
             return "Não foi possível obter uma análise da IA no momento. Tente novamente mais tarde.";
         }
 
         $responseData = json_decode($response, true);
-        
+
         if (isset($responseData['candidates'][0]['content']['parts'][0]['text'])) {
             return $responseData['candidates'][0]['content']['parts'][0]['text'];
         }
