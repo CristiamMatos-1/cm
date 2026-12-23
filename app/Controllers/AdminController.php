@@ -16,7 +16,7 @@ use app\Helpers\UploadHelper;
 
 class AdminController extends Controller {
 
-    private const PERFIS_FUNCIONARIO = ['admin', 'engenheiro', 'tecnico'];
+    private const PERFIS_FUNCIONARIO = ['superadmin', 'admin', 'engenheiro', 'tecnico'];
     private const PERMISSOES_VALIDAS = ['abrir_chamado_admin', 'criar_orcamento', 'acesso_financeiro', 'gerar_relatorios', 'acesso_interno_cliente'];
 
     private function sanitizePermissoes($permissoes) {
@@ -253,6 +253,11 @@ class AdminController extends Controller {
         }
 
         $userModel = new UserModel();
+        $alvo = $userModel->getUserById($id);
+        if ($alvo && ($alvo['perfil'] ?? '') === 'superadmin' && !\Config\AuthMiddleware::isSuperAdmin()) {
+            $this->flash('error', 'Apenas um Superadministrador pode excluir outra conta Superadministrador.');
+            $this->redirect('/admin/usuarios');
+        }
         $userModel->deleteUser($id);
         $this->flash('success', 'Usuário excluído com sucesso.');
 
@@ -608,6 +613,11 @@ class AdminController extends Controller {
             $this->redirect('/admin/novoUsuario');
         }
 
+        if ($dados['perfil'] === 'superadmin' && !\Config\AuthMiddleware::isSuperAdmin()) {
+            $this->flash('error', 'Apenas um Superadministrador pode criar usuários com perfil Superadministrador.');
+            $this->redirect('/admin/novoUsuario');
+        }
+
         $senha = $_POST['senha'] ?? '';
         if (strlen($senha) < 8) {
             $this->flash('error', 'A senha deve ter pelo menos 8 caracteres.');
@@ -650,6 +660,12 @@ class AdminController extends Controller {
             return;
         }
 
+        if ($usuario['perfil'] === 'superadmin' && !\Config\AuthMiddleware::isSuperAdmin()) {
+            $this->flash('error', 'Apenas um Superadministrador pode editar contas Superadministrador.');
+            $this->redirect('/admin/usuarios');
+            return;
+        }
+
         $this->view('admin/editar_usuario', [
             'title' => 'Editar Funcionário',
             'usuario' => $usuario,
@@ -679,9 +695,21 @@ class AdminController extends Controller {
             $this->redirect('/admin/editarUsuario/' . (int)$id);
         }
 
-        // Evita que o único administrador logado se rebaixe e perca o acesso.
-        if ((int)$id === (int)$_SESSION['user_id'] && $dados['perfil'] !== 'admin' && $_SESSION['user_type'] === 'admin') {
-            $this->flash('error', 'Você não pode remover seu próprio perfil de administrador.');
+        $userModel = new UserModel();
+        $usuarioAtual = $userModel->getUserById($id);
+
+        if (!$usuarioAtual) {
+            $this->redirect('/admin/usuarios');
+        }
+
+        if (($usuarioAtual['perfil'] === 'superadmin' || $dados['perfil'] === 'superadmin') && !\Config\AuthMiddleware::isSuperAdmin()) {
+            $this->flash('error', 'Apenas um Superadministrador pode gerenciar o perfil Superadministrador.');
+            $this->redirect('/admin/usuarios');
+        }
+
+        // Evita que o administrador/superadmin logado se rebaixe e perca o acesso.
+        if ((int)$id === (int)$_SESSION['user_id'] && $dados['perfil'] !== $_SESSION['user_type'] && in_array($_SESSION['user_type'], ['admin', 'superadmin'], true)) {
+            $this->flash('error', 'Você não pode remover seu próprio nível de acesso administrativo.');
             $this->redirect('/admin/editarUsuario/' . (int)$id);
         }
 
@@ -697,13 +725,6 @@ class AdminController extends Controller {
         }
 
         $dados['permissoes'] = $this->sanitizePermissoes($_POST['permissoes'] ?? []);
-
-        $userModel = new UserModel();
-        $usuarioAtual = $userModel->getUserById($id);
-
-        if (!$usuarioAtual) {
-            $this->redirect('/admin/usuarios');
-        }
 
         // Verifica duplicidade de E-mail se estiver mudando o e-mail
         if (!empty($dados['email']) && $dados['email'] !== $usuarioAtual['email']) {

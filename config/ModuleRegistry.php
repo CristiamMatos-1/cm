@@ -16,7 +16,7 @@ final class ModuleRegistry
         return [
             'marketing'           => \Modules\Marketing\Controllers\MarketingController::class,
             'assistencia-tecnica' => \Modules\AssistenciaTecnica\Controllers\AssistenciaController::class,
-            'financeiro-c6'       => \Modules\FinanceiroC6\Controllers\FinanceiroC6Controller::class,
+            'pagamentos'          => \Modules\Pagamentos\Controllers\PagamentosController::class,
             'agente-notificacoes' => \Modules\AgenteNotificacoes\Controllers\AgenteController::class,
         ];
     }
@@ -29,7 +29,7 @@ final class ModuleRegistry
 
     /**
      * Retorna apenas os itens de menu permitidos para o perfil/permissões do usuário logado.
-     * Formato de cada item: ['href', 'icon', 'label', 'section', 'match_prefix']
+     * Formato de cada item: ['href', 'icon', 'label', 'section', 'match']
      */
     public static function menuForCurrentUser(): array
     {
@@ -43,7 +43,7 @@ final class ModuleRegistry
                 ['href' => '/m/assistencia-tecnica', 'icon' => 'fa-laptop-medical', 'label' => 'Assistência Técnica (OS)', 'section' => 'Serviços', 'match' => ['/m/assistencia-tecnica']],
                 ['href' => '/client/chamados', 'icon' => 'fa-ticket-alt', 'label' => 'Meus Chamados', 'section' => 'Serviços', 'match' => ['/client/chamados', '/client/verchamado', '/client/novochamado']],
                 ['href' => '/client/orcamentos', 'icon' => 'fa-hand-holding-usd', 'label' => 'Meus Orçamentos', 'section' => 'Serviços', 'match' => ['/client/orcamentos']],
-                ['href' => '/m/financeiro-c6', 'icon' => 'fa-qrcode', 'label' => 'Pagamentos Pix (C6)', 'section' => 'Financeiro', 'match' => ['/m/financeiro-c6']],
+                ['href' => '/m/pagamentos', 'icon' => 'fa-credit-card', 'label' => 'Pagamentos', 'section' => 'Financeiro', 'match' => ['/m/pagamentos']],
                 ['href' => '/client/contratos', 'icon' => 'fa-file-signature', 'label' => 'Contratos & NF', 'section' => 'Financeiro', 'match' => ['/client/contratos']],
                 ['href' => '/client/patrimonio', 'icon' => 'fa-desktop', 'label' => 'Meu Patrimônio', 'section' => 'Outros', 'match' => ['/client/patrimonio']],
             ];
@@ -69,7 +69,7 @@ final class ModuleRegistry
                 $menu[] = ['href' => '/admin/orcamentos', 'icon' => 'fa-hand-holding-usd', 'label' => 'Orçamentos', 'section' => 'Comercial', 'match' => ['/admin/orcamentos', '/admin/novoorcamento', '/admin/editarorcamento']];
             }
             if (AuthMiddleware::hasPermission('acesso_financeiro')) {
-                $menu[] = ['href' => '/m/financeiro-c6', 'icon' => 'fa-qrcode', 'label' => 'Cobranças Pix C6', 'section' => 'Financeiro', 'match' => ['/m/financeiro-c6']];
+                $menu[] = ['href' => '/m/pagamentos', 'icon' => 'fa-credit-card', 'label' => 'Pagamentos Mercado Pago', 'section' => 'Financeiro', 'match' => ['/m/pagamentos']];
                 $menu[] = ['href' => '/admin/contabil', 'icon' => 'fa-file-invoice-dollar', 'label' => 'Financeiro Contábil', 'section' => 'Financeiro', 'match' => ['/admin/contabil']];
             }
             if (AuthMiddleware::hasPermission('gerar_relatorios')) {
@@ -79,12 +79,12 @@ final class ModuleRegistry
             return $menu;
         }
 
-        if ($role === AuthMiddleware::ROLE_ADMIN) {
-            return [
+        if (in_array($role, [AuthMiddleware::ROLE_SUPERADMIN, AuthMiddleware::ROLE_ADMIN], true)) {
+            $menu = [
                 ['href' => '/admin/dashboard', 'icon' => 'fa-chart-pie', 'label' => 'Dashboard', 'section' => 'Principal', 'match' => ['/admin', '/admin/index', '/admin/dashboard', '/dashboard']],
                 ['href' => '/m/marketing', 'icon' => 'fa-bullhorn', 'label' => 'Marketing Digital', 'section' => 'Módulos', 'match' => ['/m/marketing']],
                 ['href' => '/m/assistencia-tecnica', 'icon' => 'fa-laptop-medical', 'label' => 'Assistência Técnica (OS)', 'section' => 'Módulos', 'match' => ['/m/assistencia-tecnica']],
-                ['href' => '/m/financeiro-c6', 'icon' => 'fa-qrcode', 'label' => 'Pagamentos Banco C6', 'section' => 'Módulos', 'match' => ['/m/financeiro-c6']],
+                ['href' => '/m/pagamentos', 'icon' => 'fa-credit-card', 'label' => 'Pagamentos Mercado Pago', 'section' => 'Módulos', 'match' => ['/m/pagamentos', '/m/pagamentos/index', '/m/pagamentos/nova', '/m/pagamentos/pagar']],
                 ['href' => '/m/agente-notificacoes', 'icon' => 'fa-bell', 'label' => 'Agente de Notificações', 'section' => 'Módulos', 'match' => ['/m/agente-notificacoes']],
                 ['href' => '/admin/chamados', 'icon' => 'fa-tasks', 'label' => 'Chamados ITSM', 'section' => 'Operação', 'match' => ['/admin/chamados', '/admin/editarchamado', '/admin/servicoavulso']],
                 ['href' => '/admin/servicosAvulsos', 'icon' => 'fa-concierge-bell', 'label' => 'Serviços Avulsos', 'section' => 'Operação', 'match' => ['/admin/servicosavulsos', '/admin/novoservicoavulso', '/admin/editarservicoavulso']],
@@ -97,6 +97,19 @@ final class ModuleRegistry
                 ['href' => '/admin/usuarios', 'icon' => 'fa-user-shield', 'label' => 'Usuários & Permissões', 'section' => 'Sistema', 'match' => ['/admin/usuarios', '/admin/novousuario', '/admin/editarusuario']],
                 ['href' => '/admin/configuracoes', 'icon' => 'fa-cogs', 'label' => 'Configurações', 'section' => 'Sistema', 'match' => ['/admin/configuracoes', '/admin/novoativo']],
             ];
+
+            // Exclusivo Superadministrador: painel de credenciais e meios do Mercado Pago
+            if (AuthMiddleware::isSuperAdmin()) {
+                $menu[] = [
+                    'href'    => '/m/pagamentos/configuracoes',
+                    'icon'    => 'fa-key',
+                    'label'   => 'Config. Mercado Pago',
+                    'section' => 'Sistema',
+                    'match'   => ['/m/pagamentos/configuracoes'],
+                ];
+            }
+
+            return $menu;
         }
 
         return [];

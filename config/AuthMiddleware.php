@@ -11,6 +11,7 @@ use PDO;
  */
 final class AuthMiddleware
 {
+    public const ROLE_SUPERADMIN = 'superadmin';
     public const ROLE_ADMIN      = 'admin';
     public const ROLE_ENGENHEIRO = 'engenheiro';
     public const ROLE_TECNICO    = 'tecnico';
@@ -34,9 +35,18 @@ final class AuthMiddleware
         return self::check() ? (string)$_SESSION['user_type'] : '';
     }
 
+    /**
+     * Verificação estrita para o perfil superadmin (ex.: credenciais e configurações do Mercado Pago).
+     * Administradores comuns NÃO passam nesta verificação.
+     */
+    public static function isSuperAdmin(): bool
+    {
+        return self::role() === self::ROLE_SUPERADMIN;
+    }
+
     public static function isAdmin(): bool
     {
-        return self::role() === self::ROLE_ADMIN;
+        return in_array(self::role(), [self::ROLE_SUPERADMIN, self::ROLE_ADMIN], true);
     }
 
     public static function isEngenheiro(): bool
@@ -51,7 +61,7 @@ final class AuthMiddleware
 
     public static function isStaff(): bool
     {
-        return in_array(self::role(), [self::ROLE_ADMIN, self::ROLE_ENGENHEIRO, self::ROLE_TECNICO], true);
+        return in_array(self::role(), [self::ROLE_SUPERADMIN, self::ROLE_ADMIN, self::ROLE_ENGENHEIRO, self::ROLE_TECNICO], true);
     }
 
     public static function isCliente(): bool
@@ -60,7 +70,7 @@ final class AuthMiddleware
     }
 
     /**
-     * Somente Administrador e Engenheiro têm acesso às anotações internas do Cliente.
+     * Somente Superadministrador, Administrador e Engenheiro têm acesso às anotações internas do Cliente.
      */
     public static function canAccessClientInternalNotes(): bool
     {
@@ -135,8 +145,23 @@ final class AuthMiddleware
     }
 
     /**
+     * Middleware estrito: exige exclusivamente role === 'superadmin'.
+     * Nenhum usuário comum, técnico, engenheiro ou admin padrão tem permissão.
+     */
+    public static function requireSuperAdmin(): void
+    {
+        self::requireAuth();
+
+        if (!self::isSuperAdmin()) {
+            self::deny(403, 'Acesso restrito exclusivamente ao Superadministrador.', self::homeForRole(self::role()));
+        }
+    }
+
+    /**
      * Exige que o usuário pertença a um dos perfis permitidos.
-     * Perfis de engenheiro herdam automaticamente rotas técnicas quando ROLE_TECNICO é permitido.
+     * - Quando ROLE_ADMIN é permitido, ROLE_SUPERADMIN também tem acesso.
+     * - Quando ROLE_TECNICO é permitido, ROLE_ENGENHEIRO também tem acesso.
+     * - Quando apenas [ROLE_SUPERADMIN] é passado, apenas superadmin passa.
      */
     public static function requireRoles(array $allowedRoles, ?string $requiredTechPermission = null): void
     {
@@ -144,6 +169,9 @@ final class AuthMiddleware
 
         $role = self::role();
         $effectiveAllowed = $allowedRoles;
+        if (in_array(self::ROLE_ADMIN, $allowedRoles, true) && !in_array(self::ROLE_SUPERADMIN, $effectiveAllowed, true)) {
+            $effectiveAllowed[] = self::ROLE_SUPERADMIN;
+        }
         if (in_array(self::ROLE_TECNICO, $allowedRoles, true) && !in_array(self::ROLE_ENGENHEIRO, $effectiveAllowed, true)) {
             $effectiveAllowed[] = self::ROLE_ENGENHEIRO;
         }
@@ -171,6 +199,7 @@ final class AuthMiddleware
     public static function homeForRole(string $role): string
     {
         switch ($role) {
+            case self::ROLE_SUPERADMIN:
             case self::ROLE_ADMIN:
                 return '/admin';
             case self::ROLE_ENGENHEIRO:

@@ -78,11 +78,11 @@ class NotificacaoDispatcher
             $this->dispatchMultiChannel($summary, (int)$os['cliente_id'], $os['cliente_nome'], $os['cliente_email'], $os['cliente_telefone'] ?? '', 'os_orcamento_pendente', 'os_ordens', (int)$os['id'], $subject, $html, $text);
         }
 
-        // 4. Faturas Pix C6 próximas do vencimento ou em atraso
+        // 4. Faturas Mercado Pago próximas do vencimento ou em atraso
         foreach ($this->repo->findUpcomingAndOverdueInvoices($this->daysBefore) as $inv) {
             $isOverdue = !empty($inv['em_atraso']) || $inv['status'] === 'vencido';
             $tipo = $isOverdue ? 'fatura_em_atraso' : 'fatura_a_vencer';
-            $link = Env::appUrl('m/financeiro-c6/pagar/' . (int)$inv['id']);
+            $link = Env::appUrl('m/pagamentos/pagar/' . (int)$inv['id']);
             $valor = 'R$ ' . number_format((float)$inv['valor'], 2, ',', '.');
             $vencFmt = date('d/m/Y', strtotime($inv['vencimento']));
 
@@ -92,11 +92,11 @@ class NotificacaoDispatcher
             $html = $isOverdue
                 ? "<p>Identificamos uma cobrança em atraso referente a <strong>" . Security::esc($inv['descricao']) . "</strong> no valor de <strong>{$valor}</strong> (vencimento em {$vencFmt}).</p>"
                 : "<p>Lembramos que sua cobrança referente a <strong>" . Security::esc($inv['descricao']) . "</strong> no valor de <strong>{$valor}</strong> vence em <strong>{$vencFmt}</strong>.</p>";
-            $html .= "<p style='margin:20px 0;'><a href='" . Security::esc($link) . "' style='display:inline-block;padding:12px 22px;background:#059669;color:#fff;text-decoration:none;border-radius:6px;font-weight:bold;'>Pagar via Pix (QR Code / Copia e Cola)</a></p>";
+            $html .= "<p style='margin:20px 0;'><a href='" . Security::esc($link) . "' style='display:inline-block;padding:12px 22px;background:#059669;color:#fff;text-decoration:none;border-radius:6px;font-weight:bold;'>Pagar Agora (Mercado Pago — Pix / Cartão)</a></p>";
             $text = ($isOverdue ? 'Aviso de fatura em atraso: ' : 'Lembrete de vencimento: ')
-                . "{$inv['descricao']} - {$valor} (venc. {$vencFmt}). Pague via Pix: {$link}";
+                . "{$inv['descricao']} - {$valor} (venc. {$vencFmt}). Pague online: {$link}";
 
-            $this->dispatchMultiChannel($summary, (int)$inv['cliente_id'], $inv['cliente_nome'], $inv['cliente_email'], $inv['cliente_telefone'] ?? '', $tipo, 'c6_cobrancas', (int)$inv['id'], $subject, $html, $text);
+            $this->dispatchMultiChannel($summary, (int)$inv['cliente_id'], $inv['cliente_nome'], $inv['cliente_email'], $inv['cliente_telefone'] ?? '', $tipo, 'mp_pagamentos', (int)$inv['id'], $subject, $html, $text);
         }
 
         $summary['finished_at'] = date('Y-m-d H:i:s');

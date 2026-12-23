@@ -18,8 +18,9 @@ ServerSignature Off
     # 4. Nunca executa scripts enviados para a pasta de uploads públicos legados
     RewriteRule ^uploads/.*\.(php[0-9]?|phtml|phar|pl|py|cgi|sh)$ - [F,NC,L]
 
-    # 5. Permite acesso direto ao endpoint dedicado de Webhook do Banco C6
-    RewriteRule ^api/webhooks/c6\.php$ - [L]
+    # 5. Permite acesso direto ao endpoint oficial de Webhook do Mercado Pago
+    RewriteRule ^api/webhooks/mercadopago/?$ api/webhooks/mercadopago.php [QSA,L]
+    RewriteRule ^api/webhooks/mercadopago\.php$ - [L]
     RewriteRule ^api/ - [F,NC,L]
 
     # 6. Front Controller: encaminha rotas amigáveis (legadas e /m/<modulo>) para index.php

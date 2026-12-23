@@ -39,7 +39,10 @@
                 <label class="block text-sm font-medium text-gray-700 mb-1">Tipo de Cadastro (Perfil) *</label>
                 <select name="perfil" required class="w-full px-4 py-2 border border-gray-300 rounded focus:ring-2 focus:ring-indigo-500 outline-none bg-gray-50">
                     <optgroup label="Funcionários da Empresa">
-                        <option value="admin">Administrador (Acesso Total)</option>
+                        <?php if (\Config\AuthMiddleware::isSuperAdmin()): ?>
+                            <option value="superadmin">Superadministrador (Acesso Total + Config. Mercado Pago)</option>
+                        <?php endif; ?>
+                        <option value="admin">Administrador (Acesso Operacional Total)</option>
                         <option value="engenheiro">Engenheiro (Acesso Técnico + Anotações Internas de Clientes)</option>
                         <option value="tecnico">Técnico / Programador</option>
                     </optgroup>

@@ -24,11 +24,11 @@ jobs:
       - name: Setup PHP & Composer
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.1'
+          php-version: '8.2'
           extensions: pdo_mysql, curl, fileinfo, openssl, mbstring, dom, gd
           tools: composer:v2
 
-      - name: Install Composer dependencies (PHPMailer, Dompdf, phpdotenv)
+      - name: Install Composer dependencies (Mercado Pago SDK, PHPMailer, Dompdf, phpdotenv)
         run: composer install --no-dev --optimize-autoloader --no-interaction --prefer-dist
 
       - name: Install lftp
@@ -80,7 +80,6 @@ jobs:
                 --exclude ^error_log$ \
                 --exclude \.zip$ \
                 --exclude ^uploads/ \
-                --exclude ^storage/certs/ \
                 --exclude ^storage/logs/ \
                 --exclude ^storage/uploads/ \
                 . '$SFTP_REMOTE_DIR';

@@ -124,21 +124,21 @@ class NotificacaoRepository
         ")->fetchAll();
     }
 
-    /** 4. Cobranças Pix C6 próximas do vencimento ou em atraso */
+    /** 4. Cobranças Mercado Pago próximas do vencimento ou em atraso */
     public function findUpcomingAndOverdueInvoices(int $daysBefore): array
     {
         // Atualiza faturas vencidas antes de varrer
-        $this->db->exec("UPDATE c6_cobrancas SET status = 'vencido' WHERE status = 'pendente' AND vencimento < CURDATE()");
+        $this->db->exec("UPDATE mp_pagamentos SET status = 'vencido' WHERE status = 'pendente' AND vencimento < CURDATE()");
 
         $stmt = $this->db->prepare("
-            SELECT c.id, c.txid, c.descricao, c.valor, c.vencimento, c.status, c.cliente_id,
-                   (c.vencimento < CURDATE()) AS em_atraso,
+            SELECT p.id, p.external_reference, p.descricao, p.valor, p.vencimento, p.status, p.cliente_id,
+                   (p.vencimento < CURDATE()) AS em_atraso,
                    u.nome AS cliente_nome, u.email AS cliente_email, u.telefone AS cliente_telefone
-            FROM c6_cobrancas c
-            JOIN users u ON u.id = c.cliente_id
-            WHERE c.status IN ('pendente', 'vencido')
-              AND c.vencimento <= DATE_ADD(CURDATE(), INTERVAL :days DAY)
-            ORDER BY c.vencimento ASC
+            FROM mp_pagamentos p
+            JOIN users u ON u.id = p.cliente_id
+            WHERE p.status IN ('pendente', 'vencido')
+              AND p.vencimento <= DATE_ADD(CURDATE(), INTERVAL :days DAY)
+            ORDER BY p.vencimento ASC
         ");
         $stmt->bindValue(':days', max(1, $daysBefore), PDO::PARAM_INT);
         $stmt->execute();

@@ -1,0 +1,562 @@
+<?php
+declare(strict_types=1);
+
+namespace Modules\Pagamentos\Services;
+
+use Config\Database;
+use Modules\Pagamentos\Repositories\MercadoPagoConfigRepository;
+use Modules\Pagamentos\Repositories\PagamentoRepository;
+use PDO;
+use RuntimeException;
+use Throwable;
+
+/**
+ * Orquestrador transacional de cobranças, Checkout Transparente e Webhooks do Mercado Pago.
+ */
+final class PagamentoService
+{
+    private PagamentoRepository $repo;
+    private MercadoPagoConfigRepository $configRepo;
+    private MercadoPagoService $mp;
+
+    public function __construct(
+        ?PagamentoRepository $repo = null,
+        ?MercadoPagoConfigRepository $configRepo = null,
+        ?MercadoPagoService $mp = null
+    ) {
+        $this->repo = $repo ?? new PagamentoRepository();
+        $this->configRepo = $configRepo ?? new MercadoPagoConfigRepository();
+        $this->mp = $mp ?? new MercadoPagoService($this->configRepo);
+    }
+
+    /**
+     * Mapeia o status oficial da API do Mercado Pago para o status interno do sistema.
+     */
+    public static function mapMercadoPagoStatus(?string $mpStatus): string
+    {
+        return match (strtolower(trim((string)$mpStatus))) {
+            'approved'                         => 'pago',
+            'in_process', 'authorized'         => 'em_analise',
+            'rejected'                         => 'rejeitado',
+            'cancelled'                        => 'cancelado',
+            'refunded', 'charged_back'         => 'estornado',
+            default                            => 'pendente',
+        };
+    }
+
+    /**
+     * Cria uma nova cobrança local (pronta para Checkout Transparente Mercado Pago) e lança no financeiro_contabil.
+     */
+    public function criarCobranca(array $input): array
+    {
+        $pdo = Database::connection();
+        $clienteId = (int)($input['cliente_id'] ?? 0);
+        $valor = round((float)str_replace(',', '.', (string)($input['valor'] ?? 0)), 2);
+        $descricao = trim((string)($input['descricao'] ?? 'Cobrança de Serviço'));
+        $vencimento = !empty($input['vencimento']) ? (string)$input['vencimento'] : date('Y-m-d', strtotime('+5 days'));
+        $origemTipo = in_array($input['origem_tipo'] ?? 'avulso', ['marketing_mensalidade', 'os', 'contrato', 'avulso'], true)
+            ? (string)$input['origem_tipo']
+            : 'avulso';
+        $origemId = !empty($input['origem_id']) ? (int)$input['origem_id'] : null;
+        $competencia = !empty($input['competencia']) ? (string)$input['competencia'] : date('Y-m');
+
+        if ($clienteId <= 0 || $valor <= 0) {
+            throw new RuntimeException('Cliente e valor maiores que zero são obrigatórios.');
+        }
+
+        $stmt = $pdo->prepare("SELECT id, nome, cpf_cnpj, email FROM users WHERE id = :id AND perfil = 'cliente' LIMIT 1");
+        $stmt->bindValue(':id', $clienteId, PDO::PARAM_INT);
+        $stmt->execute();
+        $cliente = $stmt->fetch();
+        if (!$cliente) {
+            throw new RuntimeException('Cliente não encontrado.');
+        }
+
+        $safeConfig = $this->configRepo->getSafeConfig();
+        $externalRef = 'DEVSOLUTIO-' . strtoupper(bin2hex(random_bytes(8)));
+        $idempotencyKey = CryptoService::generateUuidV4();
+
+        $pdo->beginTransaction();
+        try {
+            $finStmt = $pdo->prepare("
+                INSERT INTO financeiro_contabil (tipo, descricao, categoria, valor, data_lancamento, status, cliente_id)
+                VALUES ('receita', :descricao, :categoria, :valor, :data_lancamento, 'pendente', :cliente_id)
+            ");
+            $categoria = $origemTipo === 'os'
+                ? 'Assistência Técnica (OS)'
+                : ($origemTipo === 'marketing_mensalidade' ? 'Marketing Digital' : 'Serviços / Cobrança');
+
+            $finStmt->bindValue(':descricao', '[Mercado Pago] ' . $descricao);
+            $finStmt->bindValue(':categoria', $categoria);
+            $finStmt->bindValue(':valor', number_format($valor, 2, '.', ''));
+            $finStmt->bindValue(':data_lancamento', $vencimento);
+            $finStmt->bindValue(':cliente_id', $clienteId, PDO::PARAM_INT);
+            $finStmt->execute();
+            $financeiroId = (int)$pdo->lastInsertId();
+
+            $cobrancaId = $this->repo->create([
+                'external_reference'     => $externalRef,
+                'idempotency_key'        => $idempotencyKey,
+                'cliente_id'             => $clienteId,
+                'origem_tipo'            => $origemTipo,
+                'origem_id'              => $origemId,
+                'competencia'            => $competencia,
+                'descricao'              => $descricao,
+                'valor'                  => number_format($valor, 2, '.', ''),
+                'vencimento'             => $vencimento,
+                'gateway'                => 'mercadopago',
+                'ambiente'               => $safeConfig['ambiente'],
+                'status'                 => 'pendente',
+                'financeiro_contabil_id' => $financeiroId,
+            ]);
+
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        return [
+            'id'                 => $cobrancaId,
+            'external_reference' => $externalRef,
+        ];
+    }
+
+    /**
+     * Gera cobranças mensais para todos os projetos ativos de Marketing Digital.
+     */
+    public function gerarMensalidadesMarketing(?string $competencia = null): array
+    {
+        $competencia = $competencia ?: date('Y-m');
+        $projetos = $this->repo->listProjetosMarketingMensaisAtivos();
+        $criadas = 0;
+        $ignoradas = 0;
+        $erros = [];
+
+        foreach ($projetos as $p) {
+            $pid = (int)$p['id'];
+            if ($this->repo->existeCobrancaMensalMarketing($pid, $competencia)) {
+                $ignoradas++;
+                continue;
+            }
+            $dia = max(1, min(28, (int)($p['dia_vencimento'] ?? 10)));
+            $vencimento = $competencia . '-' . str_pad((string)$dia, 2, '0', STR_PAD_LEFT);
+            $valorDevSolutio = (float)($p['valor_devsolutio'] ?? 0);
+            $valorCobrar = $valorDevSolutio > 0 ? $valorDevSolutio : (float)$p['valor'];
+            if ($valorCobrar <= 0) {
+                $ignoradas++;
+                continue;
+            }
+
+            try {
+                $this->criarCobranca([
+                    'cliente_id'  => (int)$p['cliente_id'],
+                    'origem_tipo' => 'marketing_mensalidade',
+                    'origem_id'   => $pid,
+                    'competencia' => $competencia,
+                    'descricao'   => 'Mensalidade Marketing Digital (DevSolutio): ' . $p['titulo'] . ' (' . $competencia . ')',
+                    'valor'       => $valorCobrar,
+                    'vencimento'  => $vencimento,
+                ]);
+                $criadas++;
+            } catch (Throwable $e) {
+                $erros[] = 'Projeto #' . $pid . ': ' . $e->getMessage();
+            }
+        }
+
+        return ['criadas' => $criadas, 'ignoradas' => $ignoradas, 'erros' => $erros];
+    }
+
+    /**
+     * Processa uma tentativa de pagamento do Checkout Transparente (Pix, Cartão tokenizado ou Transferência/Boleto).
+     */
+    public function processarCheckoutTransparente(int $cobrancaId, array $payload): array
+    {
+        $cobranca = $this->repo->findById($cobrancaId);
+        if (!$cobranca) {
+            throw new RuntimeException('Cobrança não encontrada.');
+        }
+        if ($cobranca['status'] === 'pago') {
+            return [
+                'already_paid' => true,
+                'status'       => 'pago',
+                'mp_status'    => 'approved',
+                'message'      => 'Esta cobrança já está paga.',
+            ];
+        }
+        if ($cobranca['status'] === 'cancelado') {
+            throw new RuntimeException('Esta cobrança foi cancelada e não pode ser paga.');
+        }
+
+        $config = $this->configRepo->getSafeConfig();
+        if (!$config['has_access_token'] || $config['public_key'] === '') {
+            throw new RuntimeException('A integração do Mercado Pago ainda não foi configurada pelo Superadministrador.');
+        }
+
+        $selectedType = strtolower(trim((string)($payload['selected_payment_method'] ?? ($payload['payment_type'] ?? ''))));
+        $formData = is_array($payload['form_data'] ?? null) ? $payload['form_data'] : $payload;
+        $paymentMethodId = strtolower(trim((string)($formData['payment_method_id'] ?? '')));
+
+        // Determina o fluxo (Pix, Cartão ou Transferência/Boleto) e valida rigorosamente contra os toggles do Superadmin
+        $isPix = $paymentMethodId === 'pix' || $selectedType === 'bank_transfer' || $selectedType === 'pix';
+        $isCard = !$isPix && (!empty($formData['token']) || $selectedType === 'credit_card' || $selectedType === 'debit_card');
+        $isTransferOther = !$isPix && !$isCard;
+
+        if ($isPix && !$config['enable_pix']) {
+            throw new RuntimeException('O pagamento via Pix está desabilitado nas configurações do sistema.');
+        }
+        if ($isCard && !$config['enable_credit_card']) {
+            throw new RuntimeException('O pagamento via Cartão de Crédito está desabilitado nas configurações do sistema.');
+        }
+        if ($isTransferOther && !$config['enable_bank_transfer']) {
+            throw new RuntimeException('Este meio de pagamento/transferência está desabilitado nas configurações do sistema.');
+        }
+
+        // Gera um UUID v4 único para esta tentativa de criação no Mercado Pago (X-Idempotency-Key)
+        $idempotencyKey = CryptoService::generateUuidV4();
+
+        $payerInput = is_array($formData['payer'] ?? null) ? $formData['payer'] : [];
+        $payer = [
+            'email'          => trim((string)($payerInput['email'] ?? $cobranca['cliente_email'] ?? '')),
+            'name'           => (string)($cobranca['cliente_nome'] ?? 'Cliente'),
+            'first_name'     => (string)($payerInput['first_name'] ?? ''),
+            'last_name'      => (string)($payerInput['last_name'] ?? ''),
+            'document'       => (string)($cobranca['cliente_documento'] ?? ''),
+            'identification' => is_array($payerInput['identification'] ?? null) ? $payerInput['identification'] : [],
+            'address'        => is_array($payerInput['address'] ?? null) ? $payerInput['address'] : [],
+        ];
+
+        $common = [
+            'amount'             => (float)$cobranca['valor'],
+            'description'        => (string)$cobranca['descricao'],
+            'external_reference' => (string)$cobranca['external_reference'],
+            'payer'              => $payer,
+        ];
+
+        if ($isPix) {
+            $result = $this->mp->createPixPayment(
+                $common + ['expiration_minutes' => $config['pix_expiration_minutes']],
+                $idempotencyKey
+            );
+        } elseif ($isCard) {
+            $result = $this->mp->createCardPayment(
+                $common + [
+                    'token'             => (string)($formData['token'] ?? ''),
+                    'payment_method_id' => $paymentMethodId,
+                    'issuer_id'         => $formData['issuer_id'] ?? null,
+                    'installments'      => (int)($formData['installments'] ?? 1),
+                ],
+                $idempotencyKey
+            );
+        } else {
+            $result = $this->mp->createTicketOrTransferPayment(
+                $common + ['payment_method_id' => $paymentMethodId ?: 'bolbradesco'],
+                $idempotencyKey
+            );
+        }
+
+        $result['idempotency_key'] = $idempotencyKey;
+        $updated = $this->aplicarResultadoPagamento($cobrancaId, $result);
+
+        return [
+            'already_paid'     => false,
+            'id'               => $cobrancaId,
+            'mp_payment_id'    => $result['mp_payment_id'],
+            'mp_status'        => $result['mp_status'],
+            'mp_status_detail' => $result['mp_status_detail'],
+            'status'           => $updated['status'],
+            'payment_method'   => $result['payment_method_id'],
+            'qr_code'          => $result['qr_code'],
+            'qr_code_base64'   => $result['qr_code_base64'],
+            'ticket_url'       => $result['ticket_url'],
+            'expires_at'       => $result['expires_at'],
+        ];
+    }
+
+    /**
+     * Consulta o status real na API oficial do Mercado Pago e sincroniza o registro local em transação PDO.
+     */
+    public function sincronizarPagamento(int $cobrancaId): array
+    {
+        $cobranca = $this->repo->findById($cobrancaId);
+        if (!$cobranca) {
+            throw new RuntimeException('Cobrança não encontrada.');
+        }
+        if (empty($cobranca['mp_payment_id'])) {
+            throw new RuntimeException('Esta cobrança ainda não possui um pagamento iniciado no Mercado Pago.');
+        }
+
+        $payment = $this->mp->getPayment((int)$cobranca['mp_payment_id']);
+        return $this->aplicarResultadoPagamento($cobrancaId, $payment);
+    }
+
+    /**
+     * Processa uma notificação Webhook oficial do Mercado Pago (/api/webhooks/mercadopago).
+     * Valida obrigatoriamente x-signature via HMAC-SHA256 ANTES de consultar a API ou alterar pedidos.
+     */
+    public function processarWebhook(
+        string $rawBody,
+        array $headers,
+        array $queryParams,
+        string $rawQueryString,
+        string $ip
+    ): array {
+        $payload = json_decode($rawBody, true);
+        if (!is_array($payload)) {
+            $payload = [];
+        }
+
+        $eventType = (string)($payload['type'] ?? ($queryParams['type'] ?? ($queryParams['topic'] ?? 'unknown')));
+        $eventAction = (string)($payload['action'] ?? '');
+        $eventId = isset($payload['id']) ? (string)$payload['id'] : null;
+        $dataId = WebhookSignatureValidator::extractDataId($rawQueryString, $queryParams, $payload);
+
+        $normalizedHeaders = [];
+        foreach ($headers as $k => $v) {
+            $normalizedHeaders[strtolower((string)$k)] = (string)$v;
+        }
+        $xSignature = $normalizedHeaders['x-signature'] ?? '';
+        $xRequestId = $normalizedHeaders['x-request-id'] ?? '';
+
+        // 1. Validação criptográfica obrigatória com o Webhook Secret configurado pelo Superadministrador
+        $creds = $this->configRepo->getRuntimeCredentials();
+        $sigCheck = WebhookSignatureValidator::validate($headers, $dataId, (string)$creds['webhook_secret']);
+
+        $safeHeadersToLog = array_filter([
+            'x-signature'  => $xSignature,
+            'x-request-id' => $xRequestId,
+            'user-agent'   => $normalizedHeaders['user-agent'] ?? '',
+            'content-type' => $normalizedHeaders['content-type'] ?? '',
+        ]);
+
+        $logId = $this->repo->logWebhook([
+            'mp_event_id'        => $eventId,
+            'mp_data_id'         => $dataId !== '' ? $dataId : null,
+            'event_type'         => $eventType,
+            'event_action'       => $eventAction !== '' ? $eventAction : null,
+            'x_request_id'       => $xRequestId !== '' ? $xRequestId : null,
+            'x_signature_header' => $xSignature !== '' ? $xSignature : null,
+            'assinatura_valida'  => $sigCheck['valid'],
+            'processado'         => false,
+            'ip_origem'          => $ip,
+            'headers_json'       => json_encode($safeHeadersToLog, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            'payload_raw'        => $rawBody,
+            'mensagem_erro'      => $sigCheck['valid'] ? null : $sigCheck['reason'],
+        ]);
+
+        if (!$sigCheck['valid']) {
+            return [
+                'http_status' => 401,
+                'ok'          => false,
+                'message'     => 'Assinatura x-signature inválida: ' . $sigCheck['reason'],
+                'log_id'      => $logId,
+            ];
+        }
+
+        // 2. Filtra eventos de pagamento (payment.created, payment.updated / type === 'payment')
+        $isPaymentEvent = strtolower($eventType) === 'payment'
+            || str_starts_with(strtolower($eventAction), 'payment.');
+
+        if (!$isPaymentEvent || $dataId === '' || !ctype_digit($dataId)) {
+            $this->repo->updateWebhookLog($logId, true, 'Evento ignorado (não é pagamento numérico): ' . $eventType . '/' . $eventAction);
+            return [
+                'http_status' => 200,
+                'ok'          => true,
+                'message'     => 'Notificação recebida e ignorada (evento não-pagamento).',
+                'log_id'      => $logId,
+            ];
+        }
+
+        // 3. Consulta autoritativa na API oficial do Mercado Pago antes de atualizar o banco
+        try {
+            $payment = $this->mp->getPayment((int)$dataId);
+
+            $cobranca = $this->repo->findByMpPaymentId($dataId);
+            if (!$cobranca && !empty($payment['external_reference'])) {
+                $cobranca = $this->repo->findByExternalReference((string)$payment['external_reference']);
+            }
+
+            if (!$cobranca) {
+                $this->repo->updateWebhookLog($logId, true, 'Pagamento #' . $dataId . ' consultado, mas sem cobrança correspondente no banco local.');
+                return [
+                    'http_status' => 200,
+                    'ok'          => true,
+                    'message'     => 'Webhook validado; cobrança não encontrada localmente.',
+                    'log_id'      => $logId,
+                ];
+            }
+
+            $updated = $this->aplicarResultadoPagamento((int)$cobranca['id'], $payment);
+            $this->repo->updateWebhookLog($logId, true, null);
+
+            return [
+                'http_status' => 200,
+                'ok'          => true,
+                'message'     => 'Webhook processado com sucesso.',
+                'cobranca_id' => (int)$cobranca['id'],
+                'status'      => $updated['status'],
+                'mp_status'   => $payment['mp_status'],
+                'log_id'      => $logId,
+            ];
+        } catch (Throwable $e) {
+            error_log('[Webhook MercadoPago] Erro ao processar pagamento #' . $dataId . ': ' . $e->getMessage());
+            $this->repo->updateWebhookLog($logId, false, $e->getMessage());
+            return [
+                'http_status' => 500,
+                'ok'          => false,
+                'message'     => 'Erro interno ao consultar/atualizar pagamento.',
+                'log_id'      => $logId,
+            ];
+        }
+    }
+
+    /**
+     * Atualiza o registro local de pagamento e efetua baixa financeira/OS dentro de transação PDO (FOR UPDATE).
+     */
+    public function aplicarResultadoPagamento(int $cobrancaId, array $paymentData): array
+    {
+        $pdo = Database::connection();
+        $pdo->beginTransaction();
+
+        try {
+            $stmt = $pdo->prepare('SELECT * FROM mp_pagamentos WHERE id = :id FOR UPDATE');
+            $stmt->bindValue(':id', $cobrancaId, PDO::PARAM_INT);
+            $stmt->execute();
+            $cobranca = $stmt->fetch();
+
+            if (!$cobranca) {
+                $pdo->rollBack();
+                throw new RuntimeException('Cobrança não encontrada durante a atualização.');
+            }
+
+            $novoStatus = self::mapMercadoPagoStatus($paymentData['mp_status'] ?? null);
+            $jaEstavaPago = $cobranca['status'] === 'pago';
+            $pagoEm = $cobranca['pago_em'];
+
+            if ($novoStatus === 'pago' && empty($pagoEm)) {
+                $pagoEm = date('Y-m-d H:i:s');
+            }
+
+            $this->repo->updatePaymentResult($cobrancaId, [
+                'idempotency_key'   => $paymentData['idempotency_key'] ?? null,
+                'ambiente'          => $paymentData['ambiente'] ?? null,
+                'mp_payment_id'     => $paymentData['mp_payment_id'] ?? null,
+                'payment_method_id' => $paymentData['payment_method_id'] ?? null,
+                'payment_type_id'   => $paymentData['payment_type_id'] ?? null,
+                'installments'      => $paymentData['installments'] ?? null,
+                'mp_status'         => $paymentData['mp_status'] ?? null,
+                'mp_status_detail'  => $paymentData['mp_status_detail'] ?? null,
+                'status'            => $novoStatus,
+                'qr_code'           => $paymentData['qr_code'] ?? null,
+                'qr_code_base64'    => $paymentData['qr_code_base64'] ?? null,
+                'ticket_url'        => $paymentData['ticket_url'] ?? null,
+                'expires_at'        => $paymentData['expires_at'] ?? null,
+                'pago_em'           => $pagoEm,
+                'raw_response'      => $paymentData['raw_response'] ?? null,
+            ]);
+
+            // Baixa automática idempotente quando o pagamento é aprovado
+            if ($novoStatus === 'pago' && !$jaEstavaPago) {
+                $this->efetuarBaixaRelacionada($pdo, $cobranca);
+            } elseif (in_array($novoStatus, ['cancelado', 'estornado'], true) && !empty($cobranca['financeiro_contabil_id'])) {
+                $updFin = $pdo->prepare("UPDATE financeiro_contabil SET status = 'cancelado' WHERE id = :fid");
+                $updFin->bindValue(':fid', (int)$cobranca['financeiro_contabil_id'], PDO::PARAM_INT);
+                $updFin->execute();
+            }
+
+            $pdo->commit();
+
+            return [
+                'id'        => $cobrancaId,
+                'status'    => $novoStatus,
+                'mp_status' => $paymentData['mp_status'] ?? null,
+                'settled'   => $novoStatus === 'pago' && !$jaEstavaPago,
+            ];
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    /**
+     * Baixa manual administrativa (em transação PDO).
+     */
+    public function baixarManualmente(int $cobrancaId): bool
+    {
+        $pdo = Database::connection();
+        $pdo->beginTransaction();
+
+        try {
+            $stmt = $pdo->prepare('SELECT * FROM mp_pagamentos WHERE id = :id FOR UPDATE');
+            $stmt->bindValue(':id', $cobrancaId, PDO::PARAM_INT);
+            $stmt->execute();
+            $cobranca = $stmt->fetch();
+
+            if (!$cobranca || $cobranca['status'] === 'pago') {
+                $pdo->rollBack();
+                return false;
+            }
+
+            $up = $pdo->prepare("UPDATE mp_pagamentos SET status = 'pago', mp_status = COALESCE(mp_status, 'approved'), pago_em = NOW() WHERE id = :id");
+            $up->bindValue(':id', $cobrancaId, PDO::PARAM_INT);
+            $up->execute();
+
+            $this->efetuarBaixaRelacionada($pdo, $cobranca);
+            $pdo->commit();
+            return true;
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    /**
+     * Prepara uma Preference da Conta Mercado Pago quando Transferência/Wallet estiver habilitada.
+     */
+    public function criarPreferenceCheckout(int $cobrancaId, string $returnUrl): ?string
+    {
+        $cobranca = $this->repo->findById($cobrancaId);
+        if (!$cobranca || $cobranca['status'] === 'pago') {
+            return null;
+        }
+
+        $config = $this->configRepo->getSafeConfig();
+        if (!$config['enable_bank_transfer'] || !$config['has_access_token']) {
+            return null;
+        }
+
+        try {
+            $pref = $this->mp->createWalletPreference([
+                'amount'             => (float)$cobranca['valor'],
+                'description'        => (string)$cobranca['descricao'],
+                'external_reference' => (string)$cobranca['external_reference'],
+                'return_url'         => $returnUrl,
+            ], CryptoService::generateUuidV4());
+            return $pref['preference_id'] !== '' ? $pref['preference_id'] : null;
+        } catch (Throwable $e) {
+            error_log('[MercadoPago][Preference] Falha opcional ao criar preference: ' . $e->getMessage());
+            return null;
+        }
+    }
+
+    private function efetuarBaixaRelacionada(PDO $pdo, array $cobranca): void
+    {
+        if (!empty($cobranca['financeiro_contabil_id'])) {
+            $updFin = $pdo->prepare("UPDATE financeiro_contabil SET status = 'pago' WHERE id = :fid");
+            $updFin->bindValue(':fid', (int)$cobranca['financeiro_contabil_id'], PDO::PARAM_INT);
+            $updFin->execute();
+        }
+
+        if (($cobranca['origem_tipo'] ?? '') === 'os' && !empty($cobranca['origem_id'])) {
+            $updOs = $pdo->prepare('UPDATE os_ordens SET pago = 1 WHERE id = :oid');
+            $updOs->bindValue(':oid', (int)$cobranca['origem_id'], PDO::PARAM_INT);
+            $updOs->execute();
+        }
+    }
+}

@@ -47,10 +47,10 @@ $canClientAuthorize = !$isAdmin && in_array($projeto['status'], ['proposta', 'aj
                 <a href="<?= BASE_URL ?>/m/marketing/enviarWhatsApp/<?= (int)$projeto['id'] ?>" target="_blank" rel="noopener noreferrer" class="bg-green-600 text-white px-3.5 py-2 rounded-lg text-xs font-semibold hover:bg-green-700">
                     <i class="fab fa-whatsapp mr-1"></i> WhatsApp
                 </a>
-                <a href="<?= BASE_URL ?>/m/financeiro-c6/nova?origem_tipo=marketing_mensalidade&origem_id=<?= (int)$projeto['id'] ?>&cliente_id=<?= (int)$projeto['cliente_id'] ?>&valor=<?= urlencode((string)$resumoFinanceiro['devsolutio_fee']) ?>"
+                <a href="<?= BASE_URL ?>/m/pagamentos/nova?origem_tipo=marketing_mensalidade&origem_id=<?= (int)$projeto['id'] ?>&cliente_id=<?= (int)$projeto['cliente_id'] ?>&valor=<?= urlencode((string)$resumoFinanceiro['devsolutio_fee']) ?>"
                    class="bg-amber-600 text-white px-3.5 py-2 rounded-lg text-xs font-semibold hover:bg-amber-700"
                    title="Cobra exclusivamente os honorários devidos à DevSolutio">
-                    <i class="fas fa-qrcode mr-1"></i> Cobrar DevSolutio (Pix C6)
+                    <i class="fas fa-credit-card mr-1"></i> Cobrar DevSolutio (Mercado Pago)
                 </a>
             <?php endif; ?>
             <a href="<?= BASE_URL ?>/m/marketing" class="bg-white border border-gray-300 text-gray-700 px-3.5 py-2 rounded-lg text-xs font-semibold hover:bg-gray-50">

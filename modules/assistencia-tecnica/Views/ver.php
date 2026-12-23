@@ -37,9 +37,9 @@ use app\Helpers\UI;
                         <i class="fas fa-paper-plane mr-1"></i> Enviar Relatório ao Cliente
                     </button>
                 </form>
-                <a href="<?= BASE_URL ?>/m/financeiro-c6/nova?origem_tipo=os&origem_id=<?= (int)$os['id'] ?>&cliente_id=<?= (int)$os['cliente_id'] ?>&valor=<?= urlencode((string)$os['valor_total']) ?>"
+                <a href="<?= BASE_URL ?>/m/pagamentos/nova?origem_tipo=os&origem_id=<?= (int)$os['id'] ?>&cliente_id=<?= (int)$os['cliente_id'] ?>&valor=<?= urlencode((string)$os['valor_total']) ?>"
                    class="bg-amber-600 text-white px-3.5 py-2 rounded-lg text-xs font-semibold hover:bg-amber-700">
-                    <i class="fas fa-qrcode mr-1"></i> Cobrar Pix C6
+                    <i class="fas fa-credit-card mr-1"></i> Cobrar (Mercado Pago)
                 </a>
             <?php endif; ?>
             <a href="<?= BASE_URL ?>/m/assistencia-tecnica" class="bg-white border border-gray-300 text-gray-700 px-3.5 py-2 rounded-lg text-xs font-semibold hover:bg-gray-50">

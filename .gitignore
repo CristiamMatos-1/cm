@@ -6,9 +6,7 @@
 # Dependências
 /vendor/
 
-# Certificados, chaves e logs
-storage/certs/*
-!storage/certs/.gitkeep
+# Chaves, uploads privados e logs
 storage/logs/*
 !storage/logs/.gitkeep
 storage/uploads/*

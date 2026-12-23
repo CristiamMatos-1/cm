@@ -44,7 +44,10 @@
                     <select name="perfil" required class="w-full px-3 py-2 border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-corpBlue-500 font-bold bg-gray-50">
                         <option value="tecnico" <?= $usuario['perfil'] === 'tecnico' ? 'selected' : '' ?>>Técnico / Programador</option>
                         <option value="engenheiro" <?= $usuario['perfil'] === 'engenheiro' ? 'selected' : '' ?>>Engenheiro (Acesso Técnico + Anotações Internas de Clientes)</option>
-                        <option value="admin" <?= $usuario['perfil'] === 'admin' ? 'selected' : '' ?>>Administrador (Acesso Total)</option>
+                        <option value="admin" <?= $usuario['perfil'] === 'admin' ? 'selected' : '' ?>>Administrador (Acesso Operacional Total)</option>
+                        <?php if (\Config\AuthMiddleware::isSuperAdmin()): ?>
+                            <option value="superadmin" <?= $usuario['perfil'] === 'superadmin' ? 'selected' : '' ?>>Superadministrador (Acesso Total + Config. Mercado Pago)</option>
+                        <?php endif; ?>
                     </select>
                 </div>
                 <div>

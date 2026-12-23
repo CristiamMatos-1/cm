@@ -225,6 +225,7 @@ class AuthController extends Controller {
 
     private function redirectDashboard($type) {
         switch ($type) {
+            case 'superadmin':
             case 'admin':
                 $this->redirect('/admin');
                 break;

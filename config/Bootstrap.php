@@ -31,7 +31,7 @@ final class Bootstrap
                 'Config\\'                     => $rootPath . '/config/',
                 'Modules\\Marketing\\'         => $rootPath . '/modules/marketing/',
                 'Modules\\AssistenciaTecnica\\'=> $rootPath . '/modules/assistencia-tecnica/',
-                'Modules\\FinanceiroC6\\'      => $rootPath . '/modules/financeiro-c6/',
+                'Modules\\Pagamentos\\'        => $rootPath . '/modules/pagamentos/',
                 'Modules\\AgenteNotificacoes\\'=> $rootPath . '/modules/agente-notificacoes/',
             ];
 

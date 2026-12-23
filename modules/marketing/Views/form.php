@@ -120,7 +120,7 @@ $condicoesVal = $isEdit ? ($projeto['condicoes_comerciais'] ?? $defaultCondicoes
             <div class="flex items-center justify-between border-b pb-2">
                 <div>
                     <h3 class="text-base font-bold text-corpBlue-900"><i class="fas fa-building text-corpBlue-600 mr-2"></i> 2. Valores do Projeto Pagos à DevSolutio</h3>
-                    <p class="text-xs text-gray-500">Honorários de gestão, criação, estratégia e implantação recebidos pela DevSolutio (usados também para cobrança Pix C6).</p>
+                    <p class="text-xs text-gray-500">Honorários de gestão, criação, estratégia e implantação recebidos pela DevSolutio (usados também para cobrança via Mercado Pago).</p>
                 </div>
             </div>
 

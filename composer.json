@@ -1,15 +1,16 @@
 {
     "name": "devsolutio/cm-itsm",
-    "description": "Sistema modular ITSM, Marketing Digital, Assistência Técnica, Pagamentos Banco C6 e Agente de Notificações em PHP/MySQL.",
+    "description": "Sistema modular ITSM, Marketing Digital, Assistência Técnica, Pagamentos Mercado Pago e Agente de Notificações em PHP/MySQL.",
     "type": "project",
     "require": {
-        "php": ">=8.0",
+        "php": ">=8.2",
         "ext-pdo": "*",
         "ext-pdo_mysql": "*",
         "ext-curl": "*",
         "ext-fileinfo": "*",
         "ext-json": "*",
         "ext-openssl": "*",
+        "mercadopago/dx-php": "^3.0",
         "phpmailer/phpmailer": "^7.0",
         "dompdf/dompdf": "^3.1",
         "vlucas/phpdotenv": "^5.6"
@@ -20,7 +21,7 @@
             "Config\\": "config/",
             "Modules\\Marketing\\": "modules/marketing/",
             "Modules\\AssistenciaTecnica\\": "modules/assistencia-tecnica/",
-            "Modules\\FinanceiroC6\\": "modules/financeiro-c6/",
+            "Modules\\Pagamentos\\": "modules/pagamentos/",
             "Modules\\AgenteNotificacoes\\": "modules/agente-notificacoes/"
         }
     },
@@ -28,7 +29,7 @@
         "optimize-autoloader": true,
         "sort-packages": true,
         "platform": {
-            "php": "8.0.30"
+            "php": "8.2.0"
         }
     }
 }

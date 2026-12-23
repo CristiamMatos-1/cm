@@ -35,12 +35,22 @@
                             <div><?= htmlspecialchars($u['telefone']) ?></div>
                         </td>
                         <td class="px-6 py-4 text-sm">
-                            <span class="px-2 py-1 rounded-full text-xs font-bold
-                                <?= $u['perfil'] === 'admin' ? 'bg-red-100 text-red-800' : 'bg-blue-100 text-blue-800' ?>">
-                                <?= ucfirst($u['perfil']) ?>
+                            <?php
+                            $badgeClass = 'bg-blue-100 text-blue-800';
+                            if ($u['perfil'] === 'superadmin') {
+                                $badgeClass = 'bg-purple-100 text-purple-800';
+                            } elseif ($u['perfil'] === 'admin') {
+                                $badgeClass = 'bg-red-100 text-red-800';
+                            } elseif ($u['perfil'] === 'engenheiro') {
+                                $badgeClass = 'bg-amber-100 text-amber-800';
+                            }
+                            ?>
+                            <span class="px-2 py-1 rounded-full text-xs font-bold <?= $badgeClass ?>">
+                                <?= $u['perfil'] === 'superadmin' ? 'Superadmin' : ucfirst($u['perfil']) ?>
                             </span>
                         </td>
                         <td class="px-6 py-4 text-sm font-medium">
+                            <?php if ($u['perfil'] !== 'superadmin' || \Config\AuthMiddleware::isSuperAdmin()): ?>
                             <a href="<?= BASE_URL ?>/admin/editarUsuario/<?= $u['id'] ?>" class="text-indigo-600 hover:text-indigo-900 mr-3">
                                 <i class="fas fa-user-edit mr-1"></i> Editar Perfil
                             </a>
@@ -50,6 +60,9 @@
                                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token ?? '') ?>">
                                 <button type="submit" data-no-loading class="text-red-600 hover:text-red-900"><i class="fas fa-trash"></i> Excluir</button>
                             </form>
+                            <?php endif; ?>
+                            <?php else: ?>
+                            <span class="text-xs text-gray-400 italic"><i class="fas fa-lock mr-1"></i> Restrito</span>
                             <?php endif; ?>
                         </td>
                     </tr>

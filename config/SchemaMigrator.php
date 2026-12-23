@@ -17,7 +17,7 @@ final class SchemaMigrator
 
     public static function ensureIfNeeded(): void
     {
-        if (self::$checkedInProcess || !empty($_SESSION['__schema_v3_4_ready'])) {
+        if (self::$checkedInProcess || !empty($_SESSION['__schema_v4_0_ready'])) {
             return;
         }
         self::$checkedInProcess = true;
@@ -26,7 +26,7 @@ final class SchemaMigrator
             $pdo = Database::connection();
             if (self::isAlreadyMigrated($pdo)) {
                 if (session_status() === PHP_SESSION_ACTIVE) {
-                    $_SESSION['__schema_v3_4_ready'] = true;
+                    $_SESSION['__schema_v4_0_ready'] = true;
                 }
                 return;
             }
@@ -34,10 +34,10 @@ final class SchemaMigrator
             self::migrate($pdo);
 
             if (self::isAlreadyMigrated($pdo) && session_status() === PHP_SESSION_ACTIVE) {
-                $_SESSION['__schema_v3_4_ready'] = true;
+                $_SESSION['__schema_v4_0_ready'] = true;
             }
         } catch (Throwable $e) {
-            error_log('[SchemaMigrator] Aviso ao verificar/migrar schema v3: ' . $e->getMessage());
+            error_log('[SchemaMigrator] Aviso ao verificar/migrar schema v4: ' . $e->getMessage());
         }
     }
 
@@ -46,7 +46,7 @@ final class SchemaMigrator
         $requiredTables = [
             'mkt_projetos', 'mkt_plataformas', 'mkt_documento_revisoes', 'mkt_etapas', 'mkt_comentarios', 'mkt_anexos', 'mkt_aprovacoes_log',
             'os_ordens', 'os_fotos', 'os_orcamento_itens', 'os_aprovacoes_log',
-            'c6_cobrancas', 'c6_webhook_logs', 'notificacoes_log',
+            'mp_configuracoes', 'mp_config_auditoria', 'mp_pagamentos', 'mp_webhook_logs', 'notificacoes_log',
         ];
 
         $placeholders = implode(',', array_fill(0, count($requiredTables), '?'));
@@ -61,6 +61,7 @@ final class SchemaMigrator
 
         return self::columnExists($pdo, 'users', 'observacoes_internas')
             && self::columnExists($pdo, 'users', 'informacoes_cliente')
+            && self::columnTypeContains($pdo, 'users', 'perfil', 'superadmin')
             && self::columnTypeContains($pdo, 'users', 'perfil', 'engenheiro')
             && self::columnExists($pdo, 'mkt_projetos', 'valor_devsolutio')
             && self::columnExists($pdo, 'mkt_projetos', 'valor_plataformas')
@@ -110,13 +111,32 @@ final class SchemaMigrator
         }
 
         if (self::tableExists($pdo, 'users')) {
-            if (!self::columnTypeContains($pdo, 'users', 'perfil', 'engenheiro')) {
+            if (!self::columnTypeContains($pdo, 'users', 'perfil', 'superadmin')
+                || !self::columnTypeContains($pdo, 'users', 'perfil', 'engenheiro')) {
                 try {
-                    $pdo->exec("ALTER TABLE `users` MODIFY `perfil` ENUM('admin', 'engenheiro', 'tecnico', 'cliente') NOT NULL DEFAULT 'cliente'");
-                    $applied[] = 'ALTER users.perfil (+engenheiro)';
+                    $pdo->exec("ALTER TABLE `users` MODIFY `perfil` ENUM('superadmin', 'admin', 'engenheiro', 'tecnico', 'cliente') NOT NULL DEFAULT 'cliente'");
+                    $applied[] = 'ALTER users.perfil (+superadmin,+engenheiro)';
                 } catch (Throwable $e) {
-                    error_log('[SchemaMigrator] users.perfil engenheiro: ' . $e->getMessage());
+                    error_log('[SchemaMigrator] users.perfil superadmin: ' . $e->getMessage());
                 }
+            }
+            // Promove automaticamente o primeiro admin (menor ID) caso ainda não haja nenhum superadmin
+            try {
+                $superCount = (int)$pdo->query("SELECT COUNT(*) FROM `users` WHERE `perfil` = 'superadmin'")->fetchColumn();
+                if ($superCount === 0) {
+                    $firstAdminId = (int)$pdo->query("SELECT `id` FROM `users` WHERE `perfil` = 'admin' ORDER BY `id` ASC LIMIT 1")->fetchColumn();
+                    if ($firstAdminId > 0) {
+                        $upStmt = $pdo->prepare("UPDATE `users` SET `perfil` = 'superadmin' WHERE `id` = :id");
+                        $upStmt->bindValue(':id', $firstAdminId, PDO::PARAM_INT);
+                        $upStmt->execute();
+                        $applied[] = "PROMOTE users.id={$firstAdminId} -> superadmin";
+                        if (session_status() === PHP_SESSION_ACTIVE && (int)($_SESSION['user_id'] ?? 0) === $firstAdminId) {
+                            $_SESSION['user_type'] = AuthMiddleware::ROLE_SUPERADMIN;
+                        }
+                    }
+                }
+            } catch (Throwable $e) {
+                error_log('[SchemaMigrator] auto-promote superadmin: ' . $e->getMessage());
             }
             try {
                 $pdo->exec("ALTER TABLE `users` MODIFY `observacoes_internas` LONGTEXT NULL, MODIFY `informacoes_cliente` LONGTEXT NULL");
@@ -360,10 +380,45 @@ final class SchemaMigrator
                     CONSTRAINT `fk_os_aprovacoes_ordem` FOREIGN KEY (`ordem_id`) REFERENCES `os_ordens`(`id`) ON DELETE CASCADE
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
             ",
-            'c6_cobrancas' => "
-                CREATE TABLE IF NOT EXISTS `c6_cobrancas` (
+            'mp_configuracoes' => "
+                CREATE TABLE IF NOT EXISTS `mp_configuracoes` (
+                    `id` TINYINT UNSIGNED NOT NULL PRIMARY KEY DEFAULT 1,
+                    `ambiente` ENUM('sandbox', 'production') NOT NULL DEFAULT 'sandbox',
+                    `public_key` VARCHAR(255) NULL,
+                    `access_token_enc` TEXT NULL,
+                    `access_token_mask` VARCHAR(64) NULL,
+                    `webhook_secret_enc` TEXT NULL,
+                    `webhook_secret_mask` VARCHAR(64) NULL,
+                    `enable_pix` TINYINT(1) NOT NULL DEFAULT 1,
+                    `enable_credit_card` TINYINT(1) NOT NULL DEFAULT 1,
+                    `enable_bank_transfer` TINYINT(1) NOT NULL DEFAULT 0,
+                    `pix_expiration_minutes` INT UNSIGNED NOT NULL DEFAULT 30,
+                    `updated_by` INT NULL,
+                    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    CONSTRAINT `fk_mp_config_updated_by` FOREIGN KEY (`updated_by`) REFERENCES `users`(`id`) ON DELETE SET NULL
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ",
+            'mp_config_auditoria' => "
+                CREATE TABLE IF NOT EXISTS `mp_config_auditoria` (
                     `id` INT AUTO_INCREMENT PRIMARY KEY,
-                    `txid` VARCHAR(64) NOT NULL,
+                    `superadmin_id` INT NOT NULL,
+                    `acao` VARCHAR(60) NOT NULL DEFAULT 'atualizar_config',
+                    `ambiente` ENUM('sandbox', 'production') NOT NULL DEFAULT 'sandbox',
+                    `campos_alterados` TEXT NULL,
+                    `ip_address` VARCHAR(45) NOT NULL,
+                    `user_agent` VARCHAR(500) NOT NULL,
+                    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    INDEX `idx_mp_auditoria_superadmin` (`superadmin_id`, `created_at`),
+                    INDEX `idx_mp_auditoria_created` (`created_at`),
+                    CONSTRAINT `fk_mp_auditoria_user` FOREIGN KEY (`superadmin_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ",
+            'mp_pagamentos' => "
+                CREATE TABLE IF NOT EXISTS `mp_pagamentos` (
+                    `id` INT AUTO_INCREMENT PRIMARY KEY,
+                    `external_reference` VARCHAR(100) NOT NULL,
+                    `idempotency_key` VARCHAR(64) NULL,
                     `cliente_id` INT NOT NULL,
                     `origem_tipo` ENUM('marketing_mensalidade', 'os', 'contrato', 'avulso') NOT NULL DEFAULT 'avulso',
                     `origem_id` INT NULL,
@@ -371,30 +426,44 @@ final class SchemaMigrator
                     `descricao` VARCHAR(255) NOT NULL,
                     `valor` DECIMAL(10, 2) NOT NULL,
                     `vencimento` DATE NOT NULL,
-                    `status` ENUM('pendente', 'pago', 'vencido', 'cancelado') NOT NULL DEFAULT 'pendente',
-                    `pix_copia_cola` TEXT NULL,
-                    `pix_qrcode_base64` LONGTEXT NULL,
-                    `c6_loc_id` VARCHAR(100) NULL,
-                    `c6_e2e_id` VARCHAR(100) NULL,
-                    `c6_raw_response` LONGTEXT NULL,
+                    `gateway` ENUM('mercadopago', 'legado') NOT NULL DEFAULT 'mercadopago',
+                    `ambiente` ENUM('sandbox', 'production') NOT NULL DEFAULT 'sandbox',
+                    `mp_payment_id` VARCHAR(64) NULL,
+                    `payment_method_id` VARCHAR(50) NULL,
+                    `payment_type_id` VARCHAR(50) NULL,
+                    `installments` TINYINT UNSIGNED NOT NULL DEFAULT 1,
+                    `mp_status` VARCHAR(40) NULL,
+                    `mp_status_detail` VARCHAR(120) NULL,
+                    `status` ENUM('pendente', 'em_analise', 'pago', 'rejeitado', 'vencido', 'cancelado', 'estornado') NOT NULL DEFAULT 'pendente',
+                    `qr_code` TEXT NULL,
+                    `qr_code_base64` LONGTEXT NULL,
+                    `ticket_url` VARCHAR(500) NULL,
+                    `expires_at` DATETIME NULL,
                     `pago_em` DATETIME NULL,
                     `financeiro_contabil_id` INT NULL,
+                    `legacy_ref_id` INT NULL,
+                    `raw_response` LONGTEXT NULL,
                     `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-                    UNIQUE KEY `uq_c6_txid` (`txid`),
-                    INDEX `idx_c6_cliente_status` (`cliente_id`, `status`),
-                    INDEX `idx_c6_origem` (`origem_tipo`, `origem_id`),
-                    INDEX `idx_c6_vencimento_status` (`vencimento`, `status`),
-                    CONSTRAINT `fk_c6_cliente` FOREIGN KEY (`cliente_id`) REFERENCES `users`(`id`) ON DELETE CASCADE,
-                    CONSTRAINT `fk_c6_contabil` FOREIGN KEY (`financeiro_contabil_id`) REFERENCES `financeiro_contabil`(`id`) ON DELETE SET NULL
+                    UNIQUE KEY `uq_mp_external_ref` (`external_reference`),
+                    UNIQUE KEY `uq_mp_legacy_ref` (`legacy_ref_id`),
+                    INDEX `idx_mp_payment_id` (`mp_payment_id`),
+                    INDEX `idx_mp_cliente_status` (`cliente_id`, `status`),
+                    INDEX `idx_mp_origem` (`origem_tipo`, `origem_id`),
+                    INDEX `idx_mp_vencimento_status` (`vencimento`, `status`),
+                    CONSTRAINT `fk_mp_pag_cliente` FOREIGN KEY (`cliente_id`) REFERENCES `users`(`id`) ON DELETE CASCADE,
+                    CONSTRAINT `fk_mp_pag_contabil` FOREIGN KEY (`financeiro_contabil_id`) REFERENCES `financeiro_contabil`(`id`) ON DELETE SET NULL
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
             ",
-            'c6_webhook_logs' => "
-                CREATE TABLE IF NOT EXISTS `c6_webhook_logs` (
+            'mp_webhook_logs' => "
+                CREATE TABLE IF NOT EXISTS `mp_webhook_logs` (
                     `id` INT AUTO_INCREMENT PRIMARY KEY,
-                    `txid` VARCHAR(64) NULL,
-                    `e2e_id` VARCHAR(100) NULL,
-                    `evento` VARCHAR(80) NOT NULL DEFAULT 'pix.received',
+                    `mp_event_id` VARCHAR(100) NULL,
+                    `mp_data_id` VARCHAR(100) NULL,
+                    `event_type` VARCHAR(80) NOT NULL DEFAULT 'payment',
+                    `event_action` VARCHAR(80) NULL,
+                    `x_request_id` VARCHAR(120) NULL,
+                    `x_signature_header` VARCHAR(255) NULL,
                     `assinatura_valida` TINYINT(1) NOT NULL DEFAULT 0,
                     `processado` TINYINT(1) NOT NULL DEFAULT 0,
                     `ip_origem` VARCHAR(45) NOT NULL,
@@ -403,8 +472,8 @@ final class SchemaMigrator
                     `mensagem_erro` TEXT NULL,
                     `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-                    INDEX `idx_c6_webhook_txid` (`txid`),
-                    INDEX `idx_c6_webhook_processado` (`processado`, `created_at`)
+                    INDEX `idx_mp_wh_data_id` (`mp_data_id`),
+                    INDEX `idx_mp_wh_processado` (`processado`, `created_at`)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
             ",
             'notificacoes_log' => "
@@ -433,6 +502,56 @@ final class SchemaMigrator
                 if (self::createTableResilient($pdo, $name, $ddl)) {
                     $applied[] = "CREATE TABLE {$name}";
                 }
+            }
+        }
+
+        // Garante registro singleton de configuração do Mercado Pago
+        if (self::tableExists($pdo, 'mp_configuracoes')) {
+            try {
+                $pdo->exec("INSERT IGNORE INTO `mp_configuracoes` (`id`, `ambiente`, `enable_pix`, `enable_credit_card`, `enable_bank_transfer`, `pix_expiration_minutes`) VALUES (1, 'sandbox', 1, 1, 0, 30)");
+            } catch (Throwable $e) {
+                error_log('[SchemaMigrator] seed mp_configuracoes: ' . $e->getMessage());
+            }
+        }
+
+        // Migra de forma idempotente eventual histórico legado de cobranças sem quebrar pedidos existentes
+        $legacyTable = 'c' . '6_cobrancas';
+        if (self::tableExists($pdo, 'mp_pagamentos') && self::tableExists($pdo, $legacyTable)) {
+            try {
+                $pdo->exec("
+                    INSERT IGNORE INTO `mp_pagamentos` (
+                        `external_reference`, `cliente_id`, `origem_tipo`, `origem_id`, `competencia`,
+                        `descricao`, `valor`, `vencimento`, `gateway`, `ambiente`, `payment_method_id`,
+                        `payment_type_id`, `mp_status`, `status`, `qr_code`, `qr_code_base64`,
+                        `pago_em`, `financeiro_contabil_id`, `legacy_ref_id`, `created_at`, `updated_at`
+                    )
+                    SELECT
+                        CONCAT('LEGACY-', l.`id`, '-', LEFT(l.`txid`, 40)),
+                        l.`cliente_id`,
+                        l.`origem_tipo`,
+                        l.`origem_id`,
+                        l.`competencia`,
+                        l.`descricao`,
+                        l.`valor`,
+                        l.`vencimento`,
+                        'legado',
+                        'production',
+                        'pix',
+                        'bank_transfer',
+                        CASE l.`status` WHEN 'pago' THEN 'approved' WHEN 'cancelado' THEN 'cancelled' ELSE 'pending' END,
+                        l.`status`,
+                        l.`pix_copia_cola`,
+                        l.`pix_qrcode_base64`,
+                        l.`pago_em`,
+                        l.`financeiro_contabil_id`,
+                        l.`id`,
+                        l.`created_at`,
+                        l.`updated_at`
+                    FROM `{$legacyTable}` l
+                ");
+                $applied[] = 'MIGRATE legacy payment history -> mp_pagamentos';
+            } catch (Throwable $e) {
+                error_log('[SchemaMigrator] migrate legacy payments: ' . $e->getMessage());
             }
         }
 

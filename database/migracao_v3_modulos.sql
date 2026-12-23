@@ -16,7 +16,7 @@
 --       mkt_comentarios, mkt_anexos, mkt_aprovacoes_log)
 --   [3] Módulo Assistência Técnica (os_ordens, os_fotos,
 --       os_orcamento_itens, os_aprovacoes_log)
---   [4] Módulo Financeiro Banco C6 (c6_cobrancas, c6_webhook_logs)
+--   [4] Módulo de Pagamentos (migrado para database/migracao_v4_mercadopago.sql — Mercado Pago)
 --   [5] Módulo Agente de Notificações (notificacoes_log)
 -- =====================================================================
 
@@ -350,53 +350,9 @@ CREATE TABLE IF NOT EXISTS `os_aprovacoes_log` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------
--- [4] MÓDULO 3: PAGAMENTOS BANCO C6 (/modules/financeiro-c6)
+-- [4] MÓDULO 3: PAGAMENTOS MERCADO PAGO (/modules/pagamentos)
+-- Executado via database/migracao_v4_mercadopago.sql (e SchemaMigrator).
 -- ---------------------------------------------------------------------
-
-CREATE TABLE IF NOT EXISTS `c6_cobrancas` (
-    `id` INT AUTO_INCREMENT PRIMARY KEY,
-    `txid` VARCHAR(64) NOT NULL,
-    `cliente_id` INT NOT NULL,
-    `origem_tipo` ENUM('marketing_mensalidade', 'os', 'contrato', 'avulso') NOT NULL DEFAULT 'avulso',
-    `origem_id` INT NULL,
-    `competencia` VARCHAR(20) NULL,
-    `descricao` VARCHAR(255) NOT NULL,
-    `valor` DECIMAL(10, 2) NOT NULL,
-    `vencimento` DATE NOT NULL,
-    `status` ENUM('pendente', 'pago', 'vencido', 'cancelado') NOT NULL DEFAULT 'pendente',
-    `pix_copia_cola` TEXT NULL,
-    `pix_qrcode_base64` LONGTEXT NULL,
-    `c6_loc_id` VARCHAR(100) NULL,
-    `c6_e2e_id` VARCHAR(100) NULL,
-    `c6_raw_response` LONGTEXT NULL,
-    `pago_em` DATETIME NULL,
-    `financeiro_contabil_id` INT NULL,
-    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    UNIQUE KEY `uq_c6_txid` (`txid`),
-    INDEX `idx_c6_cliente_status` (`cliente_id`, `status`),
-    INDEX `idx_c6_origem` (`origem_tipo`, `origem_id`),
-    INDEX `idx_c6_vencimento_status` (`vencimento`, `status`),
-    CONSTRAINT `fk_c6_cliente` FOREIGN KEY (`cliente_id`) REFERENCES `users`(`id`) ON DELETE CASCADE,
-    CONSTRAINT `fk_c6_contabil` FOREIGN KEY (`financeiro_contabil_id`) REFERENCES `financeiro_contabil`(`id`) ON DELETE SET NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS `c6_webhook_logs` (
-    `id` INT AUTO_INCREMENT PRIMARY KEY,
-    `txid` VARCHAR(64) NULL,
-    `e2e_id` VARCHAR(100) NULL,
-    `evento` VARCHAR(80) NOT NULL DEFAULT 'pix.received',
-    `assinatura_valida` TINYINT(1) NOT NULL DEFAULT 0,
-    `processado` TINYINT(1) NOT NULL DEFAULT 0,
-    `ip_origem` VARCHAR(45) NOT NULL,
-    `headers_json` TEXT NULL,
-    `payload_raw` LONGTEXT NOT NULL,
-    `mensagem_erro` TEXT NULL,
-    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    INDEX `idx_c6_webhook_txid` (`txid`),
-    INDEX `idx_c6_webhook_processado` (`processado`, `created_at`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------
 -- [5] MÓDULO 4: AGENTE DE NOTIFICAÇÕES (/modules/agente-notificacoes)
