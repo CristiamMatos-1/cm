@@ -9,13 +9,14 @@ $etapaColors = [
     'em_aprovacao' => 'bg-yellow-100 text-yellow-800',
     'concluido'    => 'bg-green-100 text-green-800',
 ];
+$canClientAuthorize = !$isAdmin && in_array($projeto['status'], ['proposta', 'ajuste_solicitado'], true);
 ?>
 
 <div class="max-w-6xl mx-auto space-y-6">
     <!-- Cabeçalho -->
     <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-            <div class="flex items-center gap-3">
+            <div class="flex items-center gap-3 flex-wrap">
                 <h2 class="text-2xl font-bold text-gray-800"><?= Security::esc($projeto['titulo']) ?></h2>
                 <span class="px-3 py-1 rounded-full text-xs font-semibold bg-indigo-100 text-indigo-800">
                     <?= Security::esc($projetoStatuses[$projeto['status']] ?? $projeto['status']) ?>
@@ -23,33 +24,172 @@ $etapaColors = [
             </div>
             <p class="text-sm text-gray-500 mt-1">
                 Cliente: <strong><?= Security::esc($projeto['cliente_nome']) ?></strong>
-                &middot; <?= UI::money($projeto['valor']) ?> (<?= $projeto['tipo_cobranca'] === 'mensal' ? 'Mensal' : 'Único' ?>)
+                <?php if (!empty($projeto['prazo_contrato_meses'])): ?>
+                    &middot; Vigência sugerida: <strong><?= (int)$projeto['prazo_contrato_meses'] ?> meses</strong>
+                <?php endif; ?>
             </p>
         </div>
 
         <div class="flex flex-wrap gap-2">
+            <a href="<?= Security::esc($approvalLink) ?>" target="_blank" class="bg-gray-800 text-white px-3.5 py-2 rounded-lg text-xs font-semibold hover:bg-gray-900">
+                <i class="fas fa-file-alt mr-1"></i> Proposta Completa / Imprimir
+            </a>
             <?php if ($isAdmin): ?>
+                <a href="<?= BASE_URL ?>/m/marketing/editar/<?= (int)$projeto['id'] ?>" class="bg-blue-600 text-white px-3.5 py-2 rounded-lg text-xs font-semibold hover:bg-blue-700">
+                    <i class="fas fa-edit mr-1"></i> Editar
+                </a>
                 <form action="<?= BASE_URL ?>/m/marketing/enviarPropostaEmail/<?= (int)$projeto['id'] ?>" method="POST" class="inline">
                     <input type="hidden" name="csrf_token" value="<?= Security::esc($csrf_token) ?>">
-                    <button type="submit" class="bg-emerald-600 text-white px-3.5 py-2 rounded-lg text-sm font-medium hover:bg-emerald-700">
-                        <i class="fas fa-envelope mr-1"></i> Enviar Proposta por E-mail
+                    <button type="submit" class="bg-emerald-600 text-white px-3.5 py-2 rounded-lg text-xs font-semibold hover:bg-emerald-700">
+                        <i class="fas fa-envelope mr-1"></i> Enviar E-mail
                     </button>
                 </form>
-                <a href="<?= BASE_URL ?>/m/financeiro-c6/nova?origem_tipo=marketing_mensalidade&origem_id=<?= (int)$projeto['id'] ?>&cliente_id=<?= (int)$projeto['cliente_id'] ?>&valor=<?= urlencode((string)$projeto['valor']) ?>"
-                   class="bg-amber-600 text-white px-3.5 py-2 rounded-lg text-sm font-medium hover:bg-amber-700">
-                    <i class="fas fa-qrcode mr-1"></i> Gerar Pix C6
+                <a href="<?= BASE_URL ?>/m/marketing/enviarWhatsApp/<?= (int)$projeto['id'] ?>" target="_blank" rel="noopener noreferrer" class="bg-green-600 text-white px-3.5 py-2 rounded-lg text-xs font-semibold hover:bg-green-700">
+                    <i class="fab fa-whatsapp mr-1"></i> WhatsApp
+                </a>
+                <a href="<?= BASE_URL ?>/m/financeiro-c6/nova?origem_tipo=marketing_mensalidade&origem_id=<?= (int)$projeto['id'] ?>&cliente_id=<?= (int)$projeto['cliente_id'] ?>&valor=<?= urlencode((string)$resumoFinanceiro['devsolutio_fee']) ?>"
+                   class="bg-amber-600 text-white px-3.5 py-2 rounded-lg text-xs font-semibold hover:bg-amber-700"
+                   title="Cobra exclusivamente os honorários devidos à DevSolutio">
+                    <i class="fas fa-qrcode mr-1"></i> Cobrar DevSolutio (Pix C6)
                 </a>
             <?php endif; ?>
-            <a href="<?= BASE_URL ?>/m/marketing" class="bg-white border border-gray-300 text-gray-700 px-3.5 py-2 rounded-lg text-sm font-medium hover:bg-gray-50">
+            <a href="<?= BASE_URL ?>/m/marketing" class="bg-white border border-gray-300 text-gray-700 px-3.5 py-2 rounded-lg text-xs font-semibold hover:bg-gray-50">
                 <i class="fas fa-arrow-left mr-1"></i> Voltar
             </a>
         </div>
     </div>
 
-    <!-- Link Público de Aprovação & Progresso -->
+    <!-- QUADRO FINANCEIRO TRANSPARENTE: DEVSOLUTIO VS PLATAFORMAS -->
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="bg-white rounded-xl shadow-sm border-l-4 border-corpBlue-600 p-5">
+            <p class="text-xs font-bold uppercase text-corpBlue-700"><i class="fas fa-building mr-1"></i> Valores Pagos à DevSolutio</p>
+            <p class="text-2xl font-extrabold text-corpBlue-900 mt-1">
+                <?= UI::money($resumoFinanceiro['devsolutio_fee']) ?>
+                <span class="text-xs font-normal text-gray-500"><?= $projeto['tipo_cobranca'] === 'mensal' ? '/mês (dia ' . (int)$projeto['dia_vencimento'] . ')' : '(valor único)' ?></span>
+            </p>
+            <?php if ($resumoFinanceiro['devsolutio_setup'] > 0): ?>
+                <p class="text-xs text-gray-600 mt-1">+ Setup / Implantação (único): <strong><?= UI::money($resumoFinanceiro['devsolutio_setup']) ?></strong></p>
+                <p class="text-xs text-corpBlue-800 font-semibold mt-0.5">1º ciclo DevSolutio: <?= UI::money($resumoFinanceiro['devsolutio_primeiro_mes']) ?></p>
+            <?php else: ?>
+                <p class="text-xs text-gray-500 mt-1">Honorários de gestão, estratégia e execução.</p>
+            <?php endif; ?>
+        </div>
+
+        <div class="bg-white rounded-xl shadow-sm border-l-4 border-purple-600 p-5">
+            <p class="text-xs font-bold uppercase text-purple-700"><i class="fas fa-ad mr-1"></i> Valores Pagos às Plataformas</p>
+            <p class="text-2xl font-extrabold text-purple-900 mt-1"><?= UI::money($resumoFinanceiro['plataformas_total']) ?></p>
+            <p class="text-xs text-gray-600 mt-1">
+                Mensal: <strong><?= UI::money($resumoFinanceiro['plataformas_mensal']) ?></strong>
+                <?php if ($resumoFinanceiro['plataformas_unico'] > 0): ?>
+                    &middot; Único: <strong><?= UI::money($resumoFinanceiro['plataformas_unico']) ?></strong>
+                <?php endif; ?>
+            </p>
+            <p class="text-[11px] text-purple-700 mt-1">Pago diretamente pelo cliente às plataformas (Meta, Google, etc.).</p>
+        </div>
+
+        <div class="bg-white rounded-xl shadow-sm border-l-4 border-emerald-600 p-5">
+            <p class="text-xs font-bold uppercase text-emerald-700"><i class="fas fa-calculator mr-1"></i> Investimento Total Previsto</p>
+            <p class="text-2xl font-extrabold text-emerald-900 mt-1"><?= UI::money($resumoFinanceiro['investimento_total_primeiro_mes']) ?></p>
+            <p class="text-xs text-gray-600 mt-1">
+                1º ciclo (DevSolutio + Plataformas)
+            </p>
+            <?php if ($resumoFinanceiro['investimento_mensal_recorrente'] > 0): ?>
+                <p class="text-xs text-emerald-800 font-semibold mt-0.5">Mensal recorrente estimado: <?= UI::money($resumoFinanceiro['investimento_mensal_recorrente']) ?>/mês</p>
+            <?php endif; ?>
+        </div>
+    </div>
+
+    <!-- AUTORIZAÇÃO DIRETA NO PORTAL DO CLIENTE (SE PENDENTE) -->
+    <?php if ($canClientAuthorize): ?>
+    <div class="bg-amber-50 border-2 border-amber-300 rounded-xl p-6 space-y-4">
+        <div class="flex items-start gap-3">
+            <i class="fas fa-file-signature text-2xl text-amber-600 mt-0.5"></i>
+            <div>
+                <h3 class="text-lg font-bold text-amber-900">Esta proposta aguarda sua leitura e autorização</h3>
+                <p class="text-sm text-amber-800">Confira abaixo o escopo completo, os valores pagos à <strong>DevSolutio</strong> e os valores destinados diretamente às <strong>plataformas</strong>. Estando de acordo, autorize para iniciarmos o projeto.</p>
+            </div>
+        </div>
+
+        <form action="<?= BASE_URL ?>/m/marketing/decidirProposta" method="POST" class="bg-white p-5 rounded-lg border border-amber-200 space-y-4">
+            <input type="hidden" name="csrf_token" value="<?= Security::esc($csrf_token) ?>">
+            <input type="hidden" name="token" value="<?= Security::esc($projeto['token_aprovacao']) ?>">
+            <input type="hidden" name="projeto_id" value="<?= (int)$projeto['id'] ?>">
+            <input type="hidden" name="return_to" value="portal">
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                    <label class="block text-xs font-semibold text-gray-700 mb-1">Nome Completo do Responsável pela Autorização *</label>
+                    <input type="text" name="autorizador_nome" required value="<?= Security::esc($_SESSION['user_name'] ?? '') ?>" class="w-full px-3 py-2 text-sm border rounded-lg">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-gray-700 mb-1">Observações ou Ajustes Solicitados (opcional)</label>
+                    <input type="text" name="observacao" placeholder="Ex: Podemos iniciar na segunda-feira..." class="w-full px-3 py-2 text-sm border rounded-lg">
+                </div>
+            </div>
+
+            <label class="flex items-start gap-2 text-xs text-gray-700 cursor-pointer bg-gray-50 p-3 rounded border">
+                <input type="checkbox" name="aceite_termos" value="1" class="mt-0.5 rounded text-green-600">
+                <span>Declaro que li todas as informações desta proposta e <strong>concordo com os honorários pagos à DevSolutio (<?= UI::money($resumoFinanceiro['devsolutio_primeiro_mes']) ?>)</strong> e com a <strong>verba de investimento paga diretamente às plataformas (<?= UI::money($resumoFinanceiro['plataformas_total']) ?>)</strong>, bem como com o escopo e condições comerciais descritos.</span>
+            </label>
+
+            <div class="flex flex-col sm:flex-row gap-3">
+                <button type="submit" name="acao" value="aprovado" class="flex-1 bg-green-600 text-white py-2.5 px-4 rounded-lg font-bold text-sm hover:bg-green-700">
+                    <i class="fas fa-check-circle mr-1"></i> Autorizar Proposta e Iniciar Projeto
+                </button>
+                <button type="submit" name="acao" value="ajuste_solicitado" class="sm:w-56 bg-orange-500 text-white py-2.5 px-4 rounded-lg font-bold text-sm hover:bg-orange-600">
+                    <i class="fas fa-edit mr-1"></i> Solicitar Ajustes
+                </button>
+            </div>
+        </form>
+    </div>
+    <?php endif; ?>
+
+    <!-- DETALHAMENTO DAS PLATAFORMAS -->
+    <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6 space-y-3">
+        <div class="flex items-center justify-between border-b pb-2">
+            <h3 class="font-bold text-gray-800"><i class="fas fa-layer-group text-purple-600 mr-2"></i> Detalhamento dos Valores Pagos Diretamente às Plataformas</h3>
+            <span class="text-xs font-semibold text-purple-800 bg-purple-50 px-2.5 py-1 rounded-full">Pagamento direto do cliente à plataforma</span>
+        </div>
+        <?php if (empty($plataformas)): ?>
+            <p class="text-sm text-gray-500">Nenhuma verba de plataforma cadastrada separadamente neste projeto.</p>
+        <?php else: ?>
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-200 text-sm">
+                    <thead class="bg-gray-50">
+                        <tr>
+                            <th class="px-4 py-2 text-left text-xs font-semibold text-gray-500 uppercase">Plataforma</th>
+                            <th class="px-4 py-2 text-left text-xs font-semibold text-gray-500 uppercase">Frequência</th>
+                            <th class="px-4 py-2 text-left text-xs font-semibold text-gray-500 uppercase">Forma de Pagamento</th>
+                            <th class="px-4 py-2 text-left text-xs font-semibold text-gray-500 uppercase">Observação</th>
+                            <th class="px-4 py-2 text-right text-xs font-semibold text-gray-500 uppercase">Valor</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-100">
+                        <?php foreach ($plataformas as $pl): ?>
+                        <tr>
+                            <td class="px-4 py-2.5 font-semibold text-gray-900"><?= Security::esc($pl['plataforma']) ?></td>
+                            <td class="px-4 py-2.5 text-gray-600"><?= $pl['tipo_cobranca'] === 'mensal' ? 'Mensal' : 'Único' ?></td>
+                            <td class="px-4 py-2.5 text-xs text-gray-600"><?= Security::esc($pl['forma_pagamento'] ?: 'Direto na plataforma') ?></td>
+                            <td class="px-4 py-2.5 text-xs text-gray-500"><?= Security::esc($pl['observacao'] ?: '-') ?></td>
+                            <td class="px-4 py-2.5 text-right font-bold text-purple-900"><?= UI::money($pl['valor']) ?></td>
+                        </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php endif; ?>
+    </div>
+
+    <!-- Escopo, Objetivos, Termos + Link de Aprovação & Progresso -->
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div class="lg:col-span-2 bg-white rounded-xl shadow-sm border border-gray-100 p-5 space-y-4">
-            <h3 class="font-bold text-gray-800 border-b pb-2">Escopo e Entregáveis</h3>
+            <h3 class="font-bold text-gray-800 border-b pb-2">Detalhes Completos da Proposta</h3>
+            <?php if (!empty($projeto['objetivos'])): ?>
+                <div class="text-sm">
+                    <p class="text-xs font-semibold uppercase text-gray-500 mb-1">Objetivos e Metas</p>
+                    <div class="bg-emerald-50/50 border border-emerald-100 p-3 rounded-lg whitespace-pre-wrap text-gray-700"><?= Security::esc($projeto['objetivos']) ?></div>
+                </div>
+            <?php endif; ?>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
                 <div>
                     <p class="text-xs font-semibold uppercase text-gray-500 mb-1">Escopo</p>
@@ -66,10 +206,16 @@ $etapaColors = [
                     <div class="bg-blue-50/60 p-3 rounded-lg whitespace-pre-wrap text-gray-700"><?= Security::esc($projeto['cronograma']) ?></div>
                 </div>
             <?php endif; ?>
+            <?php if (!empty($projeto['condicoes_comerciais'])): ?>
+                <div class="text-sm">
+                    <p class="text-xs font-semibold uppercase text-gray-500 mb-1">Condições Comerciais e Termos</p>
+                    <div class="bg-gray-50 border p-3 rounded-lg whitespace-pre-wrap text-xs text-gray-600"><?= Security::esc($projeto['condicoes_comerciais']) ?></div>
+                </div>
+            <?php endif; ?>
         </div>
 
         <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-5 space-y-4">
-            <h3 class="font-bold text-gray-800 border-b pb-2">Progresso & Aprovação</h3>
+            <h3 class="font-bold text-gray-800 border-b pb-2">Progresso & Auditoria</h3>
             <div>
                 <div class="flex justify-between text-sm mb-1">
                     <span class="text-gray-600">Conclusão da Timeline</span>
@@ -81,7 +227,7 @@ $etapaColors = [
             </div>
 
             <div class="bg-gray-50 p-3 rounded-lg border text-xs space-y-2">
-                <p class="font-semibold text-gray-700">Link Seguro de Aprovação da Proposta:</p>
+                <p class="font-semibold text-gray-700">Link Direto de Leitura e Autorização:</p>
                 <div class="flex items-center gap-2">
                     <input type="text" readonly value="<?= Security::esc($approvalLink) ?>" id="approval-link-input" class="w-full px-2 py-1.5 bg-white border rounded text-xs font-mono">
                     <button type="button" id="btn-copy-approval-link" class="px-2.5 py-1.5 bg-corpBlue-600 text-white rounded hover:bg-corpBlue-700">
@@ -92,13 +238,16 @@ $etapaColors = [
 
             <?php if (!empty($aprovacoesLog)): ?>
                 <div class="text-xs space-y-1.5">
-                    <p class="font-semibold text-gray-700">Log de Auditoria de Aprovação:</p>
+                    <p class="font-semibold text-gray-700">Log de Auditoria de Autorização:</p>
                     <?php foreach ($aprovacoesLog as $log): ?>
-                        <div class="p-2 rounded bg-gray-50 border">
+                        <div class="p-2.5 rounded bg-gray-50 border">
                             <span class="font-bold <?= $log['acao'] === 'aprovado' ? 'text-green-700' : 'text-orange-700' ?>">
-                                <?= $log['acao'] === 'aprovado' ? 'Aprovado' : 'Ajuste Solicitado' ?>
+                                <?= $log['acao'] === 'aprovado' ? 'Autorizado' : 'Ajuste Solicitado' ?>
                             </span>
                             em <?= UI::date($log['created_at'], true) ?>
+                            <?php if (!empty($log['autorizador_nome'])): ?>
+                                <div class="text-gray-800 font-medium">Por: <?= Security::esc($log['autorizador_nome']) ?></div>
+                            <?php endif; ?>
                             <div class="text-[11px] text-gray-500">IP: <?= Security::esc($log['ip_address']) ?></div>
                             <?php if (!empty($log['observacao'])): ?>
                                 <div class="mt-1 text-gray-700 italic">"<?= Security::esc($log['observacao']) ?>"</div>
@@ -181,7 +330,6 @@ $etapaColors = [
 
     <!-- Comentários e Anexos (AJAX sem reload) -->
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <!-- Comentários -->
         <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6 flex flex-col">
             <h3 class="font-bold text-gray-800 mb-4"><i class="fas fa-comments text-corpBlue-600 mr-2"></i> Comentários & Feedback</h3>
             <form id="form-mkt-comment" action="<?= BASE_URL ?>/m/marketing/apiAdicionarComentario/<?= (int)$projeto['id'] ?>" method="POST" class="mb-4 space-y-2">
@@ -211,7 +359,6 @@ $etapaColors = [
             </div>
         </div>
 
-        <!-- Anexos Seguros -->
         <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6 flex flex-col">
             <h3 class="font-bold text-gray-800 mb-4"><i class="fas fa-paperclip text-corpBlue-600 mr-2"></i> Materiais e Anexos</h3>
             <form id="form-mkt-upload" action="<?= BASE_URL ?>/m/marketing/apiUploadAnexo/<?= (int)$projeto['id'] ?>" method="POST" enctype="multipart/form-data" class="mb-4 flex flex-col sm:flex-row gap-2">
@@ -259,7 +406,7 @@ $etapaColors = [
         const input = document.getElementById('approval-link-input');
         input.select();
         navigator.clipboard?.writeText(input.value);
-        window.UI?.toast('success', 'Link de aprovação copiado!');
+        window.UI?.toast('success', 'Link de autorização copiado!');
     });
 
     async function updateMilestone(id, status, waitingClient) {

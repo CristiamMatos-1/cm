@@ -37,10 +37,10 @@ class MarketingController extends ModuleController
             : $this->repo->listByClient((int)AuthMiddleware::userId());
 
         $this->renderModuleView('index', [
-            'title'          => 'Projetos de Marketing Digital',
-            'projetos'       => $projetos,
-            'isAdmin'        => $isAdmin,
-            'statusLabels'   => MarketingService::PROJETO_STATUSES,
+            'title'        => 'Projetos de Marketing Digital',
+            'projetos'     => $projetos,
+            'isAdmin'      => $isAdmin,
+            'statusLabels' => MarketingService::PROJETO_STATUSES,
         ]);
     }
 
@@ -49,9 +49,33 @@ class MarketingController extends ModuleController
         AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN]);
 
         $this->renderModuleView('form', [
-            'title'        => 'Nova Proposta / Projeto de Marketing',
-            'clientes'     => $this->repo->getClients(),
-            'funcionarios' => $this->repo->getStaff(),
+            'title'            => 'Nova Proposta / Projeto de Marketing Digital',
+            'projeto'          => null,
+            'plataformas'      => [],
+            'clientes'         => $this->repo->getClients(),
+            'funcionarios'     => $this->repo->getStaff(),
+            'defaultCondicoes' => MarketingService::DEFAULT_CONDICOES,
+            'isEdit'           => false,
+        ]);
+    }
+
+    public function editar(string $id): void
+    {
+        AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN]);
+        $project = $this->repo->findById((int)$id);
+        if (!$project) {
+            $this->flash('error', 'Projeto de marketing não encontrado.');
+            $this->redirect('/m/marketing');
+        }
+
+        $this->renderModuleView('form', [
+            'title'            => 'Editar Projeto de Marketing #' . (int)$project['id'],
+            'projeto'          => $project,
+            'plataformas'      => $this->repo->getPlatforms((int)$project['id']),
+            'clientes'         => $this->repo->getClients(),
+            'funcionarios'     => $this->repo->getStaff(),
+            'defaultCondicoes' => MarketingService::DEFAULT_CONDICOES,
+            'isEdit'           => true,
         ]);
     }
 
@@ -60,46 +84,46 @@ class MarketingController extends ModuleController
         AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN]);
         $this->requirePost();
 
-        $dados = [
-            'cliente_id'        => (int)($_POST['cliente_id'] ?? 0),
-            'responsavel_id'    => !empty($_POST['responsavel_id']) ? (int)$_POST['responsavel_id'] : AuthMiddleware::userId(),
-            'titulo'            => Security::sanitizeInput($_POST['titulo'] ?? ''),
-            'escopo'            => Security::sanitizeInput($_POST['escopo'] ?? ''),
-            'entregaveis'       => Security::sanitizeInput($_POST['entregaveis'] ?? ''),
-            'cronograma'        => Security::sanitizeInput($_POST['cronograma'] ?? ''),
-            'tipo_cobranca'     => in_array($_POST['tipo_cobranca'] ?? '', ['mensal', 'unico'], true) ? $_POST['tipo_cobranca'] : 'mensal',
-            'valor'             => Security::parseMoney($_POST['valor'] ?? '0'),
-            'dia_vencimento'    => max(1, min(28, (int)($_POST['dia_vencimento'] ?? 10))),
-            'data_inicio'       => Security::sanitizeInput($_POST['data_inicio'] ?? ''),
-            'data_previsao_fim' => Security::sanitizeInput($_POST['data_previsao_fim'] ?? ''),
-        ];
-
+        $dados = $this->extractProjectPayload();
         if ($dados['cliente_id'] <= 0 || $dados['titulo'] === '' || $dados['escopo'] === '' || $dados['entregaveis'] === '') {
             $this->flash('error', 'Preencha cliente, título, escopo e entregáveis.');
             $this->redirect('/m/marketing/novo');
         }
 
-        $milestones = [];
-        $titulos = $_POST['etapa_titulo'] ?? [];
-        $prazos = $_POST['etapa_prazo'] ?? [];
-        $descs = $_POST['etapa_descricao'] ?? [];
-        if (is_array($titulos)) {
-            foreach ($titulos as $idx => $t) {
-                $milestones[] = [
-                    'titulo'    => Security::sanitizeInput((string)$t),
-                    'prazo'     => Security::sanitizeInput((string)($prazos[$idx] ?? '')),
-                    'descricao' => Security::sanitizeInput((string)($descs[$idx] ?? '')),
-                ];
-            }
-        }
+        $platforms = $this->extractPlatformsPayload();
+        $milestones = $this->extractMilestonesPayload();
 
-        $projectId = $this->service->createProposal($dados, $milestones);
+        $projectId = $this->service->createProposal($dados, $platforms, $milestones);
         $this->flash('success', 'Proposta de Marketing #' . $projectId . ' criada com sucesso!');
         $this->redirect('/m/marketing/ver/' . $projectId);
     }
 
+    public function atualizar(string $id): void
+    {
+        AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN]);
+        $this->requirePost();
+
+        $project = $this->repo->findById((int)$id);
+        if (!$project) {
+            $this->flash('error', 'Projeto não encontrado.');
+            $this->redirect('/m/marketing');
+        }
+
+        $dados = $this->extractProjectPayload();
+        if ($dados['titulo'] === '' || $dados['escopo'] === '' || $dados['entregaveis'] === '') {
+            $this->flash('error', 'Título, escopo e entregáveis são obrigatórios.');
+            $this->redirect('/m/marketing/editar/' . (int)$id);
+        }
+
+        $platforms = $this->extractPlatformsPayload();
+        $this->service->updateProposal((int)$id, $dados, $platforms);
+
+        $this->flash('success', 'Proposta/Projeto de Marketing atualizado com sucesso!');
+        $this->redirect('/m/marketing/ver/' . (int)$id);
+    }
+
     /**
-     * Painel detalhado com timeline interativa (AJAX) de etapas, comentários e anexos.
+     * Painel detalhado com valores DevSolutio vs Plataformas, autorização do cliente e timeline interativa (AJAX).
      */
     public function ver(string $id): void
     {
@@ -114,26 +138,30 @@ class MarketingController extends ModuleController
         AuthMiddleware::assertClientOwnership((int)$project['cliente_id']);
 
         $etapas = $this->repo->getMilestones((int)$project['id']);
+        $plataformas = $this->repo->getPlatforms((int)$project['id']);
+        $resumoFinanceiro = $this->service->computeFinancialSummary($project, $plataformas);
         $total = count($etapas);
         $done = count(array_filter($etapas, static fn($e) => $e['status'] === 'concluido'));
 
         $this->renderModuleView('ver', [
-            'title'          => 'Marketing: ' . $project['titulo'],
-            'projeto'        => $project,
-            'etapas'         => $etapas,
-            'comentarios'    => $this->repo->getComments((int)$project['id']),
-            'anexos'         => $this->repo->getAttachments((int)$project['id']),
-            'aprovacoesLog'  => $this->repo->getApprovalLogs((int)$project['id']),
-            'progressPct'    => $total > 0 ? (int)round(($done / $total) * 100) : 0,
-            'isAdmin'        => AuthMiddleware::isAdmin(),
-            'etapaStatuses'  => MarketingService::ETAPA_STATUSES,
-            'projetoStatuses'=> MarketingService::PROJETO_STATUSES,
-            'approvalLink'   => Env::appUrl('m/marketing/proposta/' . rawurlencode($project['token_aprovacao'])),
+            'title'            => 'Marketing: ' . $project['titulo'],
+            'projeto'          => $project,
+            'plataformas'      => $plataformas,
+            'resumoFinanceiro' => $resumoFinanceiro,
+            'etapas'           => $etapas,
+            'comentarios'      => $this->repo->getComments((int)$project['id']),
+            'anexos'           => $this->repo->getAttachments((int)$project['id']),
+            'aprovacoesLog'    => $this->repo->getApprovalLogs((int)$project['id']),
+            'progressPct'      => $total > 0 ? (int)round(($done / $total) * 100) : 0,
+            'isAdmin'          => AuthMiddleware::isAdmin(),
+            'etapaStatuses'    => MarketingService::ETAPA_STATUSES,
+            'projetoStatuses'  => MarketingService::PROJETO_STATUSES,
+            'approvalLink'     => Env::appUrl('m/marketing/proposta/' . rawurlencode($project['token_aprovacao'])),
         ]);
     }
 
     /**
-     * Envia e-mail com o link público de aprovação da proposta ao cliente.
+     * Envia e-mail com o resumo completo (DevSolutio + Plataformas) e link público de autorização.
      */
     public function enviarPropostaEmail(string $id): void
     {
@@ -146,22 +174,65 @@ class MarketingController extends ModuleController
             $this->redirect('/m/marketing');
         }
 
+        $plataformas = $this->repo->getPlatforms((int)$project['id']);
+        $fin = $this->service->computeFinancialSummary($project, $plataformas);
         $link = Env::appUrl('m/marketing/proposta/' . rawurlencode($project['token_aprovacao']));
         $tipoLabel = $project['tipo_cobranca'] === 'mensal' ? 'Mensal' : 'Valor Único';
-        $valorFmt = 'R$ ' . number_format((float)$project['valor'], 2, ',', '.');
 
-        $html = "<p>Sua proposta de <strong>Marketing Digital</strong> está pronta para avaliação:</p>"
-            . "<p><strong>Projeto:</strong> " . Security::esc($project['titulo']) . "<br>"
-            . "<strong>Investimento:</strong> {$valorFmt} ({$tipoLabel})</p>"
-            . "<p style='margin:24px 0;'><a href='" . Security::esc($link) . "' style='display:inline-block;padding:12px 24px;background:#1e3a8a;color:#fff;text-decoration:none;border-radius:6px;font-weight:bold;'>Visualizar e Aprovar Proposta</a></p>";
+        $fmt = static fn(float $v): string => 'R$ ' . number_format($v, 2, ',', '.');
 
-        $ok = MailHelper::enviarEmail($project['cliente_email'], $project['cliente_nome'], 'Proposta de Marketing: ' . $project['titulo'], $html);
+        $html = "<p>Sua proposta de <strong>Marketing Digital — DevSolutio</strong> está disponível para leitura completa e autorização online:</p>"
+            . "<p><strong>Projeto:</strong> " . Security::esc($project['titulo']) . "</p>"
+            . "<div style='background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px;margin:16px 0;'>"
+            . "<p style='margin:0 0 6px;'><strong>1. Valores pagos à DevSolutio (Gestão/Serviço):</strong> " . $fmt($fin['devsolutio_fee']) . " ({$tipoLabel})"
+            . ($fin['devsolutio_setup'] > 0 ? " + Setup único de " . $fmt($fin['devsolutio_setup']) : "") . "</p>"
+            . "<p style='margin:0 0 6px;'><strong>2. Investimento pago diretamente às Plataformas:</strong> " . $fmt($fin['plataformas_total']) . " <small>(pago diretamente pelo cliente às plataformas de mídia/ferramentas)</small></p>"
+            . "<p style='margin:8px 0 0;border-top:1px solid #cbd5e1;padding-top:8px;'><strong>Investimento Total Previsto (1º ciclo):</strong> " . $fmt($fin['investimento_total_primeiro_mes']) . "</p>"
+            . "</div>"
+            . "<p style='margin:24px 0;'><a href='" . Security::esc($link) . "' style='display:inline-block;padding:12px 24px;background:#1e3a8a;color:#fff;text-decoration:none;border-radius:6px;font-weight:bold;'>Ler Proposta Completa e Autorizar</a></p>";
+
+        $ok = MailHelper::enviarEmail($project['cliente_email'], $project['cliente_nome'], 'Proposta de Marketing Digital: ' . $project['titulo'], $html);
         $this->flash($ok ? 'success' : 'error', $ok ? 'Proposta enviada por e-mail ao cliente.' : 'Falha ao enviar e-mail. Verifique as configurações SMTP no .env.');
         $this->redirect('/m/marketing/ver/' . (int)$id);
     }
 
     /**
-     * Página pública de aprovação/ajuste da proposta via token seguro (sem login obrigatório).
+     * Gera link WhatsApp com resumo transparente (DevSolutio vs Plataformas) e link de autorização.
+     */
+    public function enviarWhatsApp(string $id): void
+    {
+        AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN]);
+        $project = $this->repo->findById((int)$id);
+        if (!$project || empty($project['cliente_telefone'])) {
+            $this->flash('error', 'Projeto não encontrado ou cliente sem telefone cadastrado.');
+            $this->redirect('/m/marketing/ver/' . (int)$id);
+        }
+
+        $plataformas = $this->repo->getPlatforms((int)$project['id']);
+        $fin = $this->service->computeFinancialSummary($project, $plataformas);
+        $link = Env::appUrl('m/marketing/proposta/' . rawurlencode($project['token_aprovacao']));
+        $fmt = static fn(float $v): string => 'R$ ' . number_format($v, 2, ',', '.');
+        $tipoLbl = $project['tipo_cobranca'] === 'mensal' ? '/mês' : ' (único)';
+
+        $msg = "Olá {$project['cliente_nome']}!\n\n"
+            . "Sua proposta de *Marketing Digital — DevSolutio* (*{$project['titulo']}*) está pronta:\n\n"
+            . "🏢 *Valores pagos à DevSolutio:* {$fmt($fin['devsolutio_fee'])}{$tipoLbl}"
+            . ($fin['devsolutio_setup'] > 0 ? " + Setup {$fmt($fin['devsolutio_setup'])}" : "") . "\n"
+            . "📣 *Verba paga diretamente às Plataformas:* {$fmt($fin['plataformas_total'])}\n"
+            . "💰 *Investimento Total Previsto:* {$fmt($fin['investimento_total_primeiro_mes'])}\n\n"
+            . "Acesse o link abaixo para ler todos os detalhes e autorizar online:\n{$link}";
+
+        $phone = preg_replace('/\D/', '', (string)$project['cliente_telefone']);
+        if (strlen($phone) <= 11 && strpos($phone, '55') !== 0) {
+            $phone = '55' . $phone;
+        }
+
+        header('Location: https://wa.me/' . $phone . '?text=' . rawurlencode($msg));
+        exit;
+    }
+
+    /**
+     * Página pública completa de leitura e autorização da proposta via token seguro (sem login obrigatório).
      */
     public function proposta(string $token): void
     {
@@ -169,23 +240,28 @@ class MarketingController extends ModuleController
         if (!$project) {
             http_response_code(404);
             $this->renderModuleView('proposta_publica', [
-                'projeto' => null,
-                'etapas'  => [],
-                'logs'    => [],
+                'projeto'          => null,
+                'plataformas'      => [],
+                'resumoFinanceiro' => [],
+                'etapas'           => [],
+                'logs'             => [],
             ], false);
             return;
         }
 
+        $plataformas = $this->repo->getPlatforms((int)$project['id']);
         $this->renderModuleView('proposta_publica', [
-            'projeto'       => $project,
-            'etapas'        => $this->repo->getMilestones((int)$project['id']),
-            'logs'          => $this->repo->getApprovalLogs((int)$project['id']),
-            'projetoStatuses' => MarketingService::PROJETO_STATUSES,
+            'projeto'          => $project,
+            'plataformas'      => $plataformas,
+            'resumoFinanceiro' => $this->service->computeFinancialSummary($project, $plataformas),
+            'etapas'           => $this->repo->getMilestones((int)$project['id']),
+            'logs'             => $this->repo->getApprovalLogs((int)$project['id']),
+            'projetoStatuses'  => MarketingService::PROJETO_STATUSES,
         ], false);
     }
 
     /**
-     * Recebe decisão pública (aprovar ou solicitar ajuste) com gravação de IP, User-Agent e data/hora.
+     * Recebe decisão do cliente (via link público OU via portal logado) com aceite dos termos e auditoria completa.
      */
     public function decidirProposta(): void
     {
@@ -193,11 +269,27 @@ class MarketingController extends ModuleController
 
         $token = trim((string)($_POST['token'] ?? ''));
         $acao = trim((string)($_POST['acao'] ?? ''));
+        $autorizadorNome = Security::sanitizeInput($_POST['autorizador_nome'] ?? ($_SESSION['user_name'] ?? ''));
         $observacao = Security::sanitizeInput($_POST['observacao'] ?? '');
+        $aceiteTermos = !empty($_POST['aceite_termos']);
+        $returnTo = (string)($_POST['return_to'] ?? 'public');
+
+        if ($acao === 'aprovado' && !$aceiteTermos) {
+            $msg = 'Marque a caixa de ciência e concordância antes de autorizar a proposta.';
+            if ($this->isAjax()) {
+                $this->json(['success' => false, 'message' => $msg], 422);
+            }
+            $this->flash('error', $msg);
+            if ($returnTo === 'portal' && !empty($_POST['projeto_id'])) {
+                $this->redirect('/m/marketing/ver/' . (int)$_POST['projeto_id']);
+            }
+            $this->redirect('/m/marketing/proposta/' . rawurlencode($token));
+        }
 
         $res = $this->service->processProposalDecision(
             $token,
             $acao,
+            $autorizadorNome !== '' ? $autorizadorNome : null,
             $observacao !== '' ? $observacao : null,
             AuthMiddleware::clientIp(),
             AuthMiddleware::userAgent()
@@ -212,6 +304,9 @@ class MarketingController extends ModuleController
         }
 
         $this->flash($res['ok'] ? 'success' : 'error', $res['message']);
+        if ($returnTo === 'portal' && !empty($res['project_id'])) {
+            $this->redirect('/m/marketing/ver/' . (int)$res['project_id']);
+        }
         $this->redirect('/m/marketing/proposta/' . rawurlencode($token));
     }
 
@@ -239,7 +334,6 @@ class MarketingController extends ModuleController
         $status = (string)($body['status'] ?? $_POST['status'] ?? '');
         $waitingClient = (bool)($body['aguardando_cliente'] ?? $_POST['aguardando_cliente'] ?? false);
 
-        // Cliente só pode aprovar etapas que estejam "em_aprovacao" -> "concluido"
         if (AuthMiddleware::isCliente()) {
             if ($milestone['status'] !== 'em_aprovacao' || $status !== 'concluido') {
                 $this->json(['success' => false, 'message' => 'Clientes só podem aprovar etapas que estejam Em Aprovação.'], 403);
@@ -250,20 +344,17 @@ class MarketingController extends ModuleController
         try {
             $result = $this->service->updateMilestone((int)$etapaId, $status, $waitingClient);
             $this->json([
-                'success'       => true,
-                'message'       => 'Etapa atualizada com sucesso.',
-                'milestone'     => $result['milestone'],
-                'status_label'  => MarketingService::ETAPA_STATUSES[$status] ?? $status,
-                'progress'      => $result['progress'],
+                'success'      => true,
+                'message'      => 'Etapa atualizada com sucesso.',
+                'milestone'    => $result['milestone'],
+                'status_label' => MarketingService::ETAPA_STATUSES[$status] ?? $status,
+                'progress'     => $result['progress'],
             ]);
         } catch (\Throwable $e) {
             $this->json(['success' => false, 'message' => $e->getMessage()], 422);
         }
     }
 
-    /**
-     * Endpoint JSON AJAX: Adiciona etapa nova ao cronograma do projeto (Admin).
-     */
     public function apiAdicionarEtapa(string $projetoId): void
     {
         AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN]);
@@ -299,9 +390,6 @@ class MarketingController extends ModuleController
         ], 201);
     }
 
-    /**
-     * Endpoint JSON AJAX: Adiciona comentário na timeline sem recarregar a página.
-     */
     public function apiAdicionarComentario(string $projetoId): void
     {
         AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN, AuthMiddleware::ROLE_CLIENTE]);
@@ -335,9 +423,6 @@ class MarketingController extends ModuleController
         ], 201);
     }
 
-    /**
-     * Endpoint JSON AJAX: Upload seguro de anexo (armazenado em /storage/uploads/marketing).
-     */
     public function apiUploadAnexo(string $projetoId): void
     {
         AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN, AuthMiddleware::ROLE_CLIENTE]);
@@ -371,9 +456,6 @@ class MarketingController extends ModuleController
         ], 201);
     }
 
-    /**
-     * Entrega autenticada de anexo em /storage/uploads com validação RBAC/ownership.
-     */
     public function baixarAnexo(string $anexoId): void
     {
         AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN, AuthMiddleware::ROLE_CLIENTE]);
@@ -385,5 +467,70 @@ class MarketingController extends ModuleController
         AuthMiddleware::assertClientOwnership((int)$att['cliente_id']);
 
         StorageGuard::streamFile($att['caminho_storage'], $att['nome_original'], true);
+    }
+
+    private function extractProjectPayload(): array
+    {
+        $valorDevSolutio = Security::parseMoney($_POST['valor_devsolutio'] ?? ($_POST['valor'] ?? '0'));
+        $valorSetup = Security::parseMoney($_POST['valor_setup'] ?? '0');
+
+        return [
+            'cliente_id'           => (int)($_POST['cliente_id'] ?? 0),
+            'responsavel_id'       => !empty($_POST['responsavel_id']) ? (int)$_POST['responsavel_id'] : AuthMiddleware::userId(),
+            'titulo'               => Security::sanitizeInput($_POST['titulo'] ?? ''),
+            'objetivos'            => Security::sanitizeInput($_POST['objetivos'] ?? ''),
+            'escopo'               => Security::sanitizeInput($_POST['escopo'] ?? ''),
+            'entregaveis'          => Security::sanitizeInput($_POST['entregaveis'] ?? ''),
+            'cronograma'           => Security::sanitizeInput($_POST['cronograma'] ?? ''),
+            'condicoes_comerciais' => Security::sanitizeInput($_POST['condicoes_comerciais'] ?? ''),
+            'prazo_contrato_meses' => max(1, min(60, (int)($_POST['prazo_contrato_meses'] ?? 3))),
+            'tipo_cobranca'        => in_array($_POST['tipo_cobranca'] ?? '', ['mensal', 'unico'], true) ? $_POST['tipo_cobranca'] : 'mensal',
+            'valor_setup'          => max(0.0, $valorSetup),
+            'valor_devsolutio'     => max(0.0, $valorDevSolutio),
+            'dia_vencimento'       => max(1, min(28, (int)($_POST['dia_vencimento'] ?? 10))),
+            'data_inicio'          => Security::sanitizeInput($_POST['data_inicio'] ?? ''),
+            'data_previsao_fim'    => Security::sanitizeInput($_POST['data_previsao_fim'] ?? ''),
+        ];
+    }
+
+    private function extractPlatformsPayload(): array
+    {
+        $nomes = $_POST['plat_nome'] ?? [];
+        $tipos = $_POST['plat_tipo'] ?? [];
+        $valores = $_POST['plat_valor'] ?? [];
+        $formas = $_POST['plat_forma_pagamento'] ?? [];
+        $obs = $_POST['plat_observacao'] ?? [];
+
+        $platforms = [];
+        if (is_array($nomes)) {
+            foreach ($nomes as $idx => $nome) {
+                $platforms[] = [
+                    'plataforma'      => Security::sanitizeInput((string)$nome),
+                    'tipo_cobranca'   => Security::sanitizeInput((string)($tipos[$idx] ?? 'mensal')),
+                    'valor'           => Security::parseMoney($valores[$idx] ?? '0'),
+                    'forma_pagamento' => Security::sanitizeInput((string)($formas[$idx] ?? '')),
+                    'observacao'      => Security::sanitizeInput((string)($obs[$idx] ?? '')),
+                ];
+            }
+        }
+        return $platforms;
+    }
+
+    private function extractMilestonesPayload(): array
+    {
+        $milestones = [];
+        $titulos = $_POST['etapa_titulo'] ?? [];
+        $prazos = $_POST['etapa_prazo'] ?? [];
+        $descs = $_POST['etapa_descricao'] ?? [];
+        if (is_array($titulos)) {
+            foreach ($titulos as $idx => $t) {
+                $milestones[] = [
+                    'titulo'    => Security::sanitizeInput((string)$t),
+                    'prazo'     => Security::sanitizeInput((string)($prazos[$idx] ?? '')),
+                    'descricao' => Security::sanitizeInput((string)($descs[$idx] ?? '')),
+                ];
+            }
+        }
+        return $milestones;
     }
 }

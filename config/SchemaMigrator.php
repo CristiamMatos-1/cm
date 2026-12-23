@@ -17,7 +17,7 @@ final class SchemaMigrator
 
     public static function ensureIfNeeded(): void
     {
-        if (self::$checkedInProcess || !empty($_SESSION['__schema_v3_ready'])) {
+        if (self::$checkedInProcess || !empty($_SESSION['__schema_v3_1_ready'])) {
             return;
         }
         self::$checkedInProcess = true;
@@ -26,7 +26,7 @@ final class SchemaMigrator
             $pdo = Database::connection();
             if (self::isAlreadyMigrated($pdo)) {
                 if (session_status() === PHP_SESSION_ACTIVE) {
-                    $_SESSION['__schema_v3_ready'] = true;
+                    $_SESSION['__schema_v3_1_ready'] = true;
                 }
                 return;
             }
@@ -34,7 +34,7 @@ final class SchemaMigrator
             self::migrate($pdo);
 
             if (session_status() === PHP_SESSION_ACTIVE) {
-                $_SESSION['__schema_v3_ready'] = true;
+                $_SESSION['__schema_v3_1_ready'] = true;
             }
         } catch (Throwable $e) {
             error_log('[SchemaMigrator] Aviso ao verificar/migrar schema v3: ' . $e->getMessage());
@@ -44,7 +44,7 @@ final class SchemaMigrator
     public static function isAlreadyMigrated(PDO $pdo): bool
     {
         $requiredTables = [
-            'mkt_projetos', 'mkt_etapas', 'mkt_comentarios', 'mkt_anexos', 'mkt_aprovacoes_log',
+            'mkt_projetos', 'mkt_plataformas', 'mkt_etapas', 'mkt_comentarios', 'mkt_anexos', 'mkt_aprovacoes_log',
             'os_ordens', 'os_fotos', 'os_orcamento_itens', 'os_aprovacoes_log',
             'c6_cobrancas', 'c6_webhook_logs', 'notificacoes_log',
         ];
@@ -60,7 +60,10 @@ final class SchemaMigrator
         }
 
         return self::columnExists($pdo, 'contracts', 'status')
-            && self::columnExists($pdo, 'companies', 'email_contato');
+            && self::columnExists($pdo, 'companies', 'email_contato')
+            && self::columnExists($pdo, 'mkt_projetos', 'valor_devsolutio')
+            && self::columnExists($pdo, 'mkt_projetos', 'valor_plataformas')
+            && self::columnExists($pdo, 'mkt_aprovacoes_log', 'autorizador_nome');
     }
 
     public static function migrate(?PDO $pdo = null): array
@@ -68,7 +71,7 @@ final class SchemaMigrator
         $pdo = $pdo ?? Database::connection();
         $applied = [];
 
-        // 1. Correções aditivas nas tabelas legadas
+        // 1. Correções aditivas nas tabelas legadas e evolução de mkt_projetos/mkt_aprovacoes_log
         $alterChecks = [
             ['contracts', 'status', "ALTER TABLE `contracts` ADD COLUMN `status` ENUM('ativo', 'inativo', 'cancelado') NOT NULL DEFAULT 'ativo' AFTER `conteudo_sla`"],
             ['contracts', 'updated_at', "ALTER TABLE `contracts` ADD COLUMN `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"],
@@ -76,12 +79,28 @@ final class SchemaMigrator
             ['companies', 'email_contato', "ALTER TABLE `companies` ADD COLUMN `email_contato` VARCHAR(150) NULL"],
             ['companies', 'endereco_completo', "ALTER TABLE `companies` ADD COLUMN `endereco_completo` VARCHAR(255) NULL"],
             ['companies', 'updated_at', "ALTER TABLE `companies` ADD COLUMN `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"],
+            ['mkt_projetos', 'objetivos', "ALTER TABLE `mkt_projetos` ADD COLUMN `objetivos` TEXT NULL AFTER `titulo`"],
+            ['mkt_projetos', 'condicoes_comerciais', "ALTER TABLE `mkt_projetos` ADD COLUMN `condicoes_comerciais` TEXT NULL AFTER `cronograma`"],
+            ['mkt_projetos', 'prazo_contrato_meses', "ALTER TABLE `mkt_projetos` ADD COLUMN `prazo_contrato_meses` INT UNSIGNED NULL DEFAULT 3 AFTER `condicoes_comerciais`"],
+            ['mkt_projetos', 'valor_setup', "ALTER TABLE `mkt_projetos` ADD COLUMN `valor_setup` DECIMAL(10, 2) NOT NULL DEFAULT 0.00 AFTER `valor`"],
+            ['mkt_projetos', 'valor_devsolutio', "ALTER TABLE `mkt_projetos` ADD COLUMN `valor_devsolutio` DECIMAL(10, 2) NOT NULL DEFAULT 0.00 AFTER `valor_setup`"],
+            ['mkt_projetos', 'valor_plataformas', "ALTER TABLE `mkt_projetos` ADD COLUMN `valor_plataformas` DECIMAL(10, 2) NOT NULL DEFAULT 0.00 AFTER `valor_devsolutio`"],
+            ['mkt_projetos', 'autorizado_por_nome', "ALTER TABLE `mkt_projetos` ADD COLUMN `autorizado_por_nome` VARCHAR(150) NULL AFTER `token_aprovacao`"],
+            ['mkt_aprovacoes_log', 'autorizador_nome', "ALTER TABLE `mkt_aprovacoes_log` ADD COLUMN `autorizador_nome` VARCHAR(150) NULL AFTER `acao`"],
         ];
 
         foreach ($alterChecks as [$table, $column, $sql]) {
             if (self::tableExists($pdo, $table) && !self::columnExists($pdo, $table, $column)) {
                 $pdo->exec($sql);
                 $applied[] = "ALTER {$table}.{$column}";
+            }
+        }
+
+        if (self::tableExists($pdo, 'mkt_projetos') && self::columnExists($pdo, 'mkt_projetos', 'valor_devsolutio')) {
+            try {
+                $pdo->exec("UPDATE `mkt_projetos` SET `valor_devsolutio` = `valor` WHERE `valor_devsolutio` = 0 AND `valor` > 0");
+            } catch (Throwable $e) {
+                error_log('[SchemaMigrator] sync valor_devsolutio: ' . $e->getMessage());
             }
         }
 
@@ -101,16 +120,23 @@ final class SchemaMigrator
                     `cliente_id` INT NOT NULL,
                     `responsavel_id` INT NULL,
                     `titulo` VARCHAR(180) NOT NULL,
+                    `objetivos` TEXT NULL,
                     `escopo` TEXT NOT NULL,
                     `entregaveis` TEXT NOT NULL,
                     `cronograma` TEXT NULL,
+                    `condicoes_comerciais` TEXT NULL,
+                    `prazo_contrato_meses` INT UNSIGNED NULL DEFAULT 3,
                     `tipo_cobranca` ENUM('mensal', 'unico') NOT NULL DEFAULT 'mensal',
                     `valor` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+                    `valor_setup` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+                    `valor_devsolutio` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+                    `valor_plataformas` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
                     `dia_vencimento` TINYINT UNSIGNED NULL DEFAULT 10,
                     `data_inicio` DATE NULL,
                     `data_previsao_fim` DATE NULL,
                     `status` ENUM('proposta', 'ajuste_solicitado', 'aprovado', 'em_andamento', 'concluido', 'cancelado') NOT NULL DEFAULT 'proposta',
                     `token_aprovacao` VARCHAR(128) NOT NULL,
+                    `autorizado_por_nome` VARCHAR(150) NULL,
                     `aprovado_em` DATETIME NULL,
                     `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -119,6 +145,21 @@ final class SchemaMigrator
                     INDEX `idx_mkt_projetos_status` (`status`),
                     CONSTRAINT `fk_mkt_projetos_cliente` FOREIGN KEY (`cliente_id`) REFERENCES `users`(`id`) ON DELETE CASCADE,
                     CONSTRAINT `fk_mkt_projetos_responsavel` FOREIGN KEY (`responsavel_id`) REFERENCES `users`(`id`) ON DELETE SET NULL
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ",
+            'mkt_plataformas' => "
+                CREATE TABLE IF NOT EXISTS `mkt_plataformas` (
+                    `id` INT AUTO_INCREMENT PRIMARY KEY,
+                    `projeto_id` INT NOT NULL,
+                    `plataforma` VARCHAR(120) NOT NULL,
+                    `tipo_cobranca` ENUM('mensal', 'unico') NOT NULL DEFAULT 'mensal',
+                    `valor` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+                    `forma_pagamento` VARCHAR(120) NULL,
+                    `observacao` VARCHAR(255) NULL,
+                    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    INDEX `idx_mkt_plataformas_projeto` (`projeto_id`),
+                    CONSTRAINT `fk_mkt_plataformas_projeto` FOREIGN KEY (`projeto_id`) REFERENCES `mkt_projetos`(`id`) ON DELETE CASCADE
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
             ",
             'mkt_etapas' => "
@@ -177,6 +218,7 @@ final class SchemaMigrator
                     `id` INT AUTO_INCREMENT PRIMARY KEY,
                     `projeto_id` INT NOT NULL,
                     `acao` ENUM('aprovado', 'ajuste_solicitado') NOT NULL,
+                    `autorizador_nome` VARCHAR(150) NULL,
                     `observacao` TEXT NULL,
                     `ip_address` VARCHAR(45) NOT NULL,
                     `user_agent` VARCHAR(500) NOT NULL,

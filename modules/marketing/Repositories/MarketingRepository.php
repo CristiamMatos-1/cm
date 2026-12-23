@@ -21,7 +21,8 @@ class MarketingRepository
             SELECT p.*, c.nome AS cliente_nome, c.email AS cliente_email, c.telefone AS cliente_telefone,
                    r.nome AS responsavel_nome,
                    (SELECT COUNT(*) FROM mkt_etapas e WHERE e.projeto_id = p.id) AS total_etapas,
-                   (SELECT COUNT(*) FROM mkt_etapas e WHERE e.projeto_id = p.id AND e.status = 'concluido') AS etapas_concluidas
+                   (SELECT COUNT(*) FROM mkt_etapas e WHERE e.projeto_id = p.id AND e.status = 'concluido') AS etapas_concluidas,
+                   (SELECT COUNT(*) FROM mkt_plataformas pl WHERE pl.projeto_id = p.id) AS total_plataformas
             FROM mkt_projetos p
             JOIN users c ON c.id = p.cliente_id
             LEFT JOIN users r ON r.id = p.responsavel_id
@@ -35,7 +36,8 @@ class MarketingRepository
         $stmt = $this->db->prepare("
             SELECT p.*, r.nome AS responsavel_nome,
                    (SELECT COUNT(*) FROM mkt_etapas e WHERE e.projeto_id = p.id) AS total_etapas,
-                   (SELECT COUNT(*) FROM mkt_etapas e WHERE e.projeto_id = p.id AND e.status = 'concluido') AS etapas_concluidas
+                   (SELECT COUNT(*) FROM mkt_etapas e WHERE e.projeto_id = p.id AND e.status = 'concluido') AS etapas_concluidas,
+                   (SELECT COUNT(*) FROM mkt_plataformas pl WHERE pl.projeto_id = p.id) AS total_plataformas
             FROM mkt_projetos p
             LEFT JOIN users r ON r.id = p.responsavel_id
             WHERE p.cliente_id = :cliente_id
@@ -49,7 +51,8 @@ class MarketingRepository
     public function findById(int $id): ?array
     {
         $stmt = $this->db->prepare("
-            SELECT p.*, c.nome AS cliente_nome, c.email AS cliente_email, c.telefone AS cliente_telefone,
+            SELECT p.*, c.nome AS cliente_nome, c.cpf_cnpj AS cliente_cpf_cnpj,
+                   c.email AS cliente_email, c.telefone AS cliente_telefone,
                    r.nome AS responsavel_nome
             FROM mkt_projetos p
             JOIN users c ON c.id = p.cliente_id
@@ -69,9 +72,12 @@ class MarketingRepository
             return null;
         }
         $stmt = $this->db->prepare("
-            SELECT p.*, c.nome AS cliente_nome, c.email AS cliente_email, c.telefone AS cliente_telefone
+            SELECT p.*, c.nome AS cliente_nome, c.cpf_cnpj AS cliente_cpf_cnpj,
+                   c.email AS cliente_email, c.telefone AS cliente_telefone,
+                   r.nome AS responsavel_nome
             FROM mkt_projetos p
             JOIN users c ON c.id = p.cliente_id
+            LEFT JOIN users r ON r.id = p.responsavel_id
             WHERE p.token_aprovacao = :token
             LIMIT 1
         ");
@@ -85,30 +91,121 @@ class MarketingRepository
     {
         $stmt = $this->db->prepare("
             INSERT INTO mkt_projetos (
-                cliente_id, responsavel_id, titulo, escopo, entregaveis, cronograma,
-                tipo_cobranca, valor, dia_vencimento, data_inicio, data_previsao_fim,
+                cliente_id, responsavel_id, titulo, objetivos, escopo, entregaveis, cronograma,
+                condicoes_comerciais, prazo_contrato_meses,
+                tipo_cobranca, valor, valor_setup, valor_devsolutio, valor_plataformas,
+                dia_vencimento, data_inicio, data_previsao_fim,
                 status, token_aprovacao
             ) VALUES (
-                :cliente_id, :responsavel_id, :titulo, :escopo, :entregaveis, :cronograma,
-                :tipo_cobranca, :valor, :dia_vencimento, :data_inicio, :data_previsao_fim,
+                :cliente_id, :responsavel_id, :titulo, :objetivos, :escopo, :entregaveis, :cronograma,
+                :condicoes_comerciais, :prazo_contrato_meses,
+                :tipo_cobranca, :valor, :valor_setup, :valor_devsolutio, :valor_plataformas,
+                :dia_vencimento, :data_inicio, :data_previsao_fim,
                 'proposta', :token_aprovacao
             )
         ");
         $stmt->bindValue(':cliente_id', (int)$data['cliente_id'], PDO::PARAM_INT);
         $stmt->bindValue(':responsavel_id', !empty($data['responsavel_id']) ? (int)$data['responsavel_id'] : null, PDO::PARAM_INT);
         $stmt->bindValue(':titulo', $data['titulo']);
+        $stmt->bindValue(':objetivos', ($data['objetivos'] ?? '') !== '' ? $data['objetivos'] : null);
         $stmt->bindValue(':escopo', $data['escopo']);
         $stmt->bindValue(':entregaveis', $data['entregaveis']);
-        $stmt->bindValue(':cronograma', $data['cronograma'] ?? null);
+        $stmt->bindValue(':cronograma', ($data['cronograma'] ?? '') !== '' ? $data['cronograma'] : null);
+        $stmt->bindValue(':condicoes_comerciais', ($data['condicoes_comerciais'] ?? '') !== '' ? $data['condicoes_comerciais'] : null);
+        $stmt->bindValue(':prazo_contrato_meses', !empty($data['prazo_contrato_meses']) ? (int)$data['prazo_contrato_meses'] : null, PDO::PARAM_INT);
         $stmt->bindValue(':tipo_cobranca', $data['tipo_cobranca']);
-        $stmt->bindValue(':valor', $data['valor']);
+        $stmt->bindValue(':valor', $data['valor_devsolutio']);
+        $stmt->bindValue(':valor_setup', $data['valor_setup']);
+        $stmt->bindValue(':valor_devsolutio', $data['valor_devsolutio']);
+        $stmt->bindValue(':valor_plataformas', $data['valor_plataformas']);
         $stmt->bindValue(':dia_vencimento', $data['dia_vencimento'] ?? 10, PDO::PARAM_INT);
-        $stmt->bindValue(':data_inicio', $data['data_inicio'] ?: null);
-        $stmt->bindValue(':data_previsao_fim', $data['data_previsao_fim'] ?: null);
+        $stmt->bindValue(':data_inicio', !empty($data['data_inicio']) ? $data['data_inicio'] : null);
+        $stmt->bindValue(':data_previsao_fim', !empty($data['data_previsao_fim']) ? $data['data_previsao_fim'] : null);
         $stmt->bindValue(':token_aprovacao', $data['token_aprovacao']);
         $stmt->execute();
 
         return (int)$this->db->lastInsertId();
+    }
+
+    public function updateProject(int $projectId, array $data): bool
+    {
+        $stmt = $this->db->prepare("
+            UPDATE mkt_projetos SET
+                responsavel_id = :responsavel_id,
+                titulo = :titulo,
+                objetivos = :objetivos,
+                escopo = :escopo,
+                entregaveis = :entregaveis,
+                cronograma = :cronograma,
+                condicoes_comerciais = :condicoes_comerciais,
+                prazo_contrato_meses = :prazo_contrato_meses,
+                tipo_cobranca = :tipo_cobranca,
+                valor = :valor,
+                valor_setup = :valor_setup,
+                valor_devsolutio = :valor_devsolutio,
+                valor_plataformas = :valor_plataformas,
+                dia_vencimento = :dia_vencimento,
+                data_inicio = :data_inicio,
+                data_previsao_fim = :data_previsao_fim,
+                status = CASE WHEN status = 'ajuste_solicitado' THEN 'proposta' ELSE status END
+            WHERE id = :id
+        ");
+        $stmt->bindValue(':responsavel_id', !empty($data['responsavel_id']) ? (int)$data['responsavel_id'] : null, PDO::PARAM_INT);
+        $stmt->bindValue(':titulo', $data['titulo']);
+        $stmt->bindValue(':objetivos', ($data['objetivos'] ?? '') !== '' ? $data['objetivos'] : null);
+        $stmt->bindValue(':escopo', $data['escopo']);
+        $stmt->bindValue(':entregaveis', $data['entregaveis']);
+        $stmt->bindValue(':cronograma', ($data['cronograma'] ?? '') !== '' ? $data['cronograma'] : null);
+        $stmt->bindValue(':condicoes_comerciais', ($data['condicoes_comerciais'] ?? '') !== '' ? $data['condicoes_comerciais'] : null);
+        $stmt->bindValue(':prazo_contrato_meses', !empty($data['prazo_contrato_meses']) ? (int)$data['prazo_contrato_meses'] : null, PDO::PARAM_INT);
+        $stmt->bindValue(':tipo_cobranca', $data['tipo_cobranca']);
+        $stmt->bindValue(':valor', $data['valor_devsolutio']);
+        $stmt->bindValue(':valor_setup', $data['valor_setup']);
+        $stmt->bindValue(':valor_devsolutio', $data['valor_devsolutio']);
+        $stmt->bindValue(':valor_plataformas', $data['valor_plataformas']);
+        $stmt->bindValue(':dia_vencimento', $data['dia_vencimento'] ?? 10, PDO::PARAM_INT);
+        $stmt->bindValue(':data_inicio', !empty($data['data_inicio']) ? $data['data_inicio'] : null);
+        $stmt->bindValue(':data_previsao_fim', !empty($data['data_previsao_fim']) ? $data['data_previsao_fim'] : null);
+        $stmt->bindValue(':id', $projectId, PDO::PARAM_INT);
+        return $stmt->execute();
+    }
+
+    public function replacePlatforms(int $projectId, array $platforms): void
+    {
+        $del = $this->db->prepare("DELETE FROM mkt_plataformas WHERE projeto_id = :projeto_id");
+        $del->bindValue(':projeto_id', $projectId, PDO::PARAM_INT);
+        $del->execute();
+
+        if (empty($platforms)) {
+            return;
+        }
+
+        $ins = $this->db->prepare("
+            INSERT INTO mkt_plataformas (projeto_id, plataforma, tipo_cobranca, valor, forma_pagamento, observacao)
+            VALUES (:projeto_id, :plataforma, :tipo_cobranca, :valor, :forma_pagamento, :observacao)
+        ");
+
+        foreach ($platforms as $pl) {
+            $ins->bindValue(':projeto_id', $projectId, PDO::PARAM_INT);
+            $ins->bindValue(':plataforma', $pl['plataforma']);
+            $ins->bindValue(':tipo_cobranca', $pl['tipo_cobranca']);
+            $ins->bindValue(':valor', $pl['valor']);
+            $ins->bindValue(':forma_pagamento', $pl['forma_pagamento'] ?: null);
+            $ins->bindValue(':observacao', $pl['observacao'] ?: null);
+            $ins->execute();
+        }
+    }
+
+    public function getPlatforms(int $projectId): array
+    {
+        $stmt = $this->db->prepare("
+            SELECT * FROM mkt_plataformas
+            WHERE projeto_id = :projeto_id
+            ORDER BY id ASC
+        ");
+        $stmt->bindValue(':projeto_id', $projectId, PDO::PARAM_INT);
+        $stmt->execute();
+        return $stmt->fetchAll();
     }
 
     public function addMilestone(int $projectId, array $milestone): int
@@ -166,25 +263,29 @@ class MarketingRepository
         return $stmt->execute();
     }
 
-    public function updateProjectStatus(int $projectId, string $status, bool $markApprovedNow = false): bool
+    public function updateProjectStatus(int $projectId, string $status, bool $markApprovedNow = false, ?string $autorizadorNome = null): bool
     {
         $sql = "UPDATE mkt_projetos SET status = :status"
-            . ($markApprovedNow ? ", aprovado_em = NOW()" : "")
+            . ($markApprovedNow ? ", aprovado_em = NOW(), autorizado_por_nome = :autorizador" : "")
             . " WHERE id = :id";
         $stmt = $this->db->prepare($sql);
         $stmt->bindValue(':status', $status);
+        if ($markApprovedNow) {
+            $stmt->bindValue(':autorizador', $autorizadorNome);
+        }
         $stmt->bindValue(':id', $projectId, PDO::PARAM_INT);
         return $stmt->execute();
     }
 
-    public function logApproval(int $projectId, string $action, ?string $obs, string $ip, string $userAgent): void
+    public function logApproval(int $projectId, string $action, ?string $autorizadorNome, ?string $obs, string $ip, string $userAgent): void
     {
         $stmt = $this->db->prepare("
-            INSERT INTO mkt_aprovacoes_log (projeto_id, acao, observacao, ip_address, user_agent)
-            VALUES (:projeto_id, :acao, :observacao, :ip, :ua)
+            INSERT INTO mkt_aprovacoes_log (projeto_id, acao, autorizador_nome, observacao, ip_address, user_agent)
+            VALUES (:projeto_id, :acao, :autorizador_nome, :observacao, :ip, :ua)
         ");
         $stmt->bindValue(':projeto_id', $projectId, PDO::PARAM_INT);
         $stmt->bindValue(':acao', $action);
+        $stmt->bindValue(':autorizador_nome', $autorizadorNome ?: null);
         $stmt->bindValue(':observacao', $obs);
         $stmt->bindValue(':ip', $ip);
         $stmt->bindValue(':ua', substr($userAgent, 0, 500));

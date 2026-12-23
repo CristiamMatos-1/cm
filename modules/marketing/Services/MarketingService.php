@@ -19,13 +19,15 @@ class MarketingService
     ];
 
     public const PROJETO_STATUSES = [
-        'proposta'          => 'Aguardando Aprovação',
+        'proposta'          => 'Aguardando Autorização',
         'ajuste_solicitado' => 'Ajuste Solicitado',
-        'aprovado'          => 'Aprovado',
+        'aprovado'          => 'Autorizado',
         'em_andamento'      => 'Em Andamento',
         'concluido'         => 'Concluído',
         'cancelado'         => 'Cancelado',
     ];
+
+    public const DEFAULT_CONDICOES = "1. Os honorários de gestão e implantação (setup) são pagos diretamente à DevSolutio conforme vencimento acordado.\n2. Os valores destinados às plataformas de anúncios e ferramentas (Meta Ads, Google Ads, etc.) são pagos diretamente pelo cliente às respectivas plataformas, não estando inclusos nos honorários da DevSolutio.\n3. O início da execução e veiculação das campanhas ocorre após a autorização desta proposta e liberação dos acessos necessários.\n4. Os relatórios de desempenho serão compartilhados periodicamente pelo painel em tempo real.";
 
     private MarketingRepository $repo;
 
@@ -34,11 +36,92 @@ class MarketingService
         $this->repo = $repo ?? new MarketingRepository();
     }
 
-    public function createProposal(array $data, array $milestonesInput): int
+    /**
+     * Sanitiza e calcula soma das verbas destinadas diretamente às plataformas.
+     *
+     * @return array{items:array, total:float}
+     */
+    public function normalizePlatforms(array $platformsInput): array
     {
-        return Database::transaction(function () use ($data, $milestonesInput): int {
+        $items = [];
+        $total = 0.0;
+
+        foreach ($platformsInput as $pl) {
+            $nome = trim((string)($pl['plataforma'] ?? ''));
+            $valor = max(0.0, round((float)($pl['valor'] ?? 0), 2));
+            if ($nome === '' && $valor <= 0) {
+                continue;
+            }
+            if ($nome === '') {
+                continue;
+            }
+            $tipo = in_array($pl['tipo_cobranca'] ?? '', ['mensal', 'unico'], true) ? $pl['tipo_cobranca'] : 'mensal';
+            $items[] = [
+                'plataforma'      => substr($nome, 0, 120),
+                'tipo_cobranca'   => $tipo,
+                'valor'           => $valor,
+                'forma_pagamento' => substr(trim((string)($pl['forma_pagamento'] ?? 'Pago diretamente pelo cliente na plataforma')), 0, 120),
+                'observacao'      => substr(trim((string)($pl['observacao'] ?? '')), 0, 255),
+            ];
+            $total += $valor;
+        }
+
+        return ['items' => $items, 'total' => round($total, 2)];
+    }
+
+    /**
+     * Calcula resumo financeiro separando claramente DevSolutio vs Plataformas.
+     */
+    public function computeFinancialSummary(array $project, array $platforms): array
+    {
+        $devSolutioFee = (float)($project['valor_devsolutio'] ?? 0);
+        if ($devSolutioFee <= 0 && (float)($project['valor'] ?? 0) > 0) {
+            $devSolutioFee = (float)$project['valor'];
+        }
+        $devSolutioSetup = (float)($project['valor_setup'] ?? 0);
+
+        $platMensal = 0.0;
+        $platUnico = 0.0;
+        foreach ($platforms as $pl) {
+            $v = (float)($pl['valor'] ?? 0);
+            if (($pl['tipo_cobranca'] ?? 'mensal') === 'unico') {
+                $platUnico += $v;
+            } else {
+                $platMensal += $v;
+            }
+        }
+        $platTotal = !empty($platforms)
+            ? round($platMensal + $platUnico, 2)
+            : round((float)($project['valor_plataformas'] ?? 0), 2);
+
+        $devSolutioTotalPrimeiroMes = round($devSolutioFee + $devSolutioSetup, 2);
+        $investimentoTotalPrimeiroMes = round($devSolutioTotalPrimeiroMes + $platTotal, 2);
+        $investimentoMensalRecorrente = round(
+            ($project['tipo_cobranca'] === 'mensal' ? $devSolutioFee : 0.0) + $platMensal,
+            2
+        );
+
+        return [
+            'devsolutio_fee'                => $devSolutioFee,
+            'devsolutio_setup'              => $devSolutioSetup,
+            'devsolutio_primeiro_mes'       => $devSolutioTotalPrimeiroMes,
+            'plataformas_mensal'            => round($platMensal, 2),
+            'plataformas_unico'             => round($platUnico, 2),
+            'plataformas_total'             => $platTotal,
+            'investimento_total_primeiro_mes' => $investimentoTotalPrimeiroMes,
+            'investimento_mensal_recorrente'  => $investimentoMensalRecorrente,
+        ];
+    }
+
+    public function createProposal(array $data, array $platformsInput, array $milestonesInput): int
+    {
+        return Database::transaction(function () use ($data, $platformsInput, $milestonesInput): int {
+            $normPlatforms = $this->normalizePlatforms($platformsInput);
+            $data['valor_plataformas'] = $normPlatforms['total'];
             $data['token_aprovacao'] = bin2hex(random_bytes(32));
+
             $projectId = $this->repo->createProject($data);
+            $this->repo->replacePlatforms($projectId, $normPlatforms['items']);
 
             $ordem = 1;
             $validMilestones = [];
@@ -57,14 +140,13 @@ class MarketingService
                 ];
             }
 
-            // Se o usuário não informar etapas customizadas, cria a linha do tempo padrão
             if (empty($validMilestones)) {
                 $defaults = [
-                    ['ordem' => 1, 'titulo' => 'Briefing e Diagnóstico', 'status' => 'briefing'],
-                    ['ordem' => 2, 'titulo' => 'Planejamento Estratégico', 'status' => 'planejamento'],
-                    ['ordem' => 3, 'titulo' => 'Produção de Criativos e Campanhas', 'status' => 'producao'],
-                    ['ordem' => 4, 'titulo' => 'Revisão e Aprovação do Cliente', 'status' => 'em_aprovacao'],
-                    ['ordem' => 5, 'titulo' => 'Entrega e Otimização Contínua', 'status' => 'concluido'],
+                    ['ordem' => 1, 'titulo' => 'Briefing, Diagnóstico e Acessos às Plataformas'],
+                    ['ordem' => 2, 'titulo' => 'Planejamento Estratégico e Calendário'],
+                    ['ordem' => 3, 'titulo' => 'Produção de Criativos e Setup de Campanhas'],
+                    ['ordem' => 4, 'titulo' => 'Revisão e Aprovação do Cliente'],
+                    ['ordem' => 5, 'titulo' => 'Publicação, Otimização e Relatório de Resultados'],
                 ];
                 foreach ($defaults as $def) {
                     $this->repo->addMilestone($projectId, [
@@ -86,16 +168,32 @@ class MarketingService
         });
     }
 
+    public function updateProposal(int $projectId, array $data, array $platformsInput): void
+    {
+        Database::transaction(function () use ($projectId, $data, $platformsInput): void {
+            $normPlatforms = $this->normalizePlatforms($platformsInput);
+            $data['valor_plataformas'] = $normPlatforms['total'];
+            $this->repo->updateProject($projectId, $data);
+            $this->repo->replacePlatforms($projectId, $normPlatforms['items']);
+        });
+    }
+
     /**
      * Processa decisão do cliente sobre proposta (aprovar ou solicitar ajuste) dentro de transação + auditoria.
      */
-    public function processProposalDecision(string $token, string $action, ?string $observacao, string $ip, string $userAgent): array
-    {
+    public function processProposalDecision(
+        string $token,
+        string $action,
+        ?string $autorizadorNome,
+        ?string $observacao,
+        string $ip,
+        string $userAgent
+    ): array {
         if (!in_array($action, ['aprovado', 'ajuste_solicitado'], true)) {
             return ['ok' => false, 'message' => 'Ação inválida para esta proposta.'];
         }
 
-        return Database::transaction(function () use ($token, $action, $observacao, $ip, $userAgent): array {
+        return Database::transaction(function () use ($token, $action, $autorizadorNome, $observacao, $ip, $userAgent): array {
             $pdo = Database::connection();
             $stmt = $pdo->prepare("SELECT * FROM mkt_projetos WHERE token_aprovacao = :token FOR UPDATE");
             $stmt->bindValue(':token', $token);
@@ -107,20 +205,22 @@ class MarketingService
             }
 
             if (in_array($project['status'], ['aprovado', 'em_andamento', 'concluido', 'cancelado'], true)) {
-                return ['ok' => false, 'message' => 'Esta proposta já foi finalizada/aprovada anteriormente.'];
+                return ['ok' => false, 'message' => 'Esta proposta já foi autorizada/finalizada anteriormente.'];
             }
 
             $newStatus = $action === 'aprovado' ? 'em_andamento' : 'ajuste_solicitado';
-            $this->repo->updateProjectStatus((int)$project['id'], $newStatus, $action === 'aprovado');
-            $this->repo->logApproval((int)$project['id'], $action, $observacao, $ip, $userAgent);
+            $cleanNome = $autorizadorNome !== null ? substr(trim($autorizadorNome), 0, 150) : null;
+
+            $this->repo->updateProjectStatus((int)$project['id'], $newStatus, $action === 'aprovado', $cleanNome);
+            $this->repo->logApproval((int)$project['id'], $action, $cleanNome, $observacao, $ip, $userAgent);
 
             return [
                 'ok'         => true,
                 'project_id' => (int)$project['id'],
                 'status'     => $newStatus,
                 'message'    => $action === 'aprovado'
-                    ? 'Proposta aprovada com sucesso! O acompanhamento em tempo real foi ativado.'
-                    : 'Solicitação de ajuste registrada! Nossa equipe entrará em contato em breve.',
+                    ? 'Proposta autorizada com sucesso! O acompanhamento em tempo real foi ativado.'
+                    : 'Solicitação de ajuste registrada! A equipe DevSolutio revisará e retornará em breve.',
             ];
         });
     }
@@ -143,7 +243,6 @@ class MarketingService
             $projectId = (int)$milestone['projeto_id'];
             $this->repo->updateMilestoneStatus($milestoneId, $status, $waitingClient);
 
-            // Recalcula progresso do projeto
             $all = $this->repo->getMilestones($projectId);
             $total = count($all);
             $done = count(array_filter($all, static fn($m) => $m['status'] === 'concluido'));
