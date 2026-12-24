@@ -49,23 +49,100 @@ final class PagamentosController extends ModuleController
         );
 
         $isCliente = AuthMiddleware::isCliente();
-        $cobrancas = $isCliente
-            ? $this->repo->listByCliente((int)AuthMiddleware::ownerClientId())
-            : $this->repo->listAll($_GET['status'] ?? null);
-
         $publicConfig = $this->configRepo->getPublicCheckoutConfig();
 
+        $recebiveisAbertos = [];
+        $recebiveisPagos = [];
+        $recebiveisResumo = [];
+        $cobrancas = [];
+
+        if ($isCliente) {
+            $recService = new \app\Services\ReceivablesService();
+            $recData = $recService->listarRecebiveis([
+                'cliente_id'               => (int)AuthMiddleware::ownerClientId(),
+                'status'                   => 'todos',
+                'apenas_aprovados_cliente' => true,
+            ]);
+            $recebiveisResumo = $recData['resumo'];
+            foreach ($recData['itens'] as $item) {
+                if (($item['status'] ?? '') === 'pago') {
+                    $recebiveisPagos[] = $item;
+                } else {
+                    $recebiveisAbertos[] = $item;
+                }
+            }
+        } else {
+            $cobrancas = $this->repo->listAll($_GET['status'] ?? null);
+        }
+
         $this->renderModuleView('index', [
-            'title'        => 'Pagamentos — Mercado Pago',
-            'cobrancas'    => $cobrancas,
-            'isCliente'    => $isCliente,
-            'isAdmin'      => AuthMiddleware::isAdmin(),
-            'isSuperAdmin' => AuthMiddleware::isSuperAdmin(),
-            'mpConfigured' => $publicConfig['configured'],
-            'mpAmbiente'   => $publicConfig['ambiente'],
-            'publicConfig' => $publicConfig,
-            'webhooks'     => AuthMiddleware::isAdmin() ? $this->repo->listRecentWebhooks(15) : [],
+            'title'             => $isCliente ? 'Valores em Aberto & Pagamentos' : 'Pagamentos — Mercado Pago',
+            'cobrancas'         => $cobrancas,
+            'recebiveisAbertos' => $recebiveisAbertos,
+            'recebiveisPagos'   => $recebiveisPagos,
+            'recebiveisResumo'  => $recebiveisResumo,
+            'isCliente'         => $isCliente,
+            'isAdmin'           => AuthMiddleware::isAdmin(),
+            'isSuperAdmin'      => AuthMiddleware::isSuperAdmin(),
+            'mpConfigured'      => $publicConfig['configured'],
+            'mpAmbiente'        => $publicConfig['ambiente'],
+            'publicConfig'      => $publicConfig,
+            'webhooks'          => AuthMiddleware::isAdmin() ? $this->repo->listRecentWebhooks(15) : [],
         ]);
+    }
+
+    /**
+     * Endpoint JSON para o botão "Maiores detalhes" no Portal do Cliente / Pagamentos.
+     */
+    public function detalhes(string $entidade = '', string $id = ''): void
+    {
+        AuthMiddleware::requireRoles(
+            [AuthMiddleware::ROLE_ADMIN, AuthMiddleware::ROLE_TECNICO, AuthMiddleware::ROLE_CLIENTE],
+            'acesso_financeiro'
+        );
+
+        $entidade = trim($entidade);
+        $entidadeId = (int)$id;
+        if ($entidade === '' || $entidadeId <= 0) {
+            $this->json(['success' => false, 'message' => 'Item inválido.'], 400);
+        }
+
+        $expectedClienteId = AuthMiddleware::isCliente() ? (int)AuthMiddleware::ownerClientId() : null;
+        $recService = new \app\Services\ReceivablesService();
+        $detalhe = $recService->getDetalheCompleto($entidade, $entidadeId, $expectedClienteId);
+
+        if (!$detalhe) {
+            $this->json(['success' => false, 'message' => 'Detalhes não encontrados para este pagamento.'], 404);
+        }
+
+        $this->json(['success' => true, 'data' => $detalhe]);
+    }
+
+    /**
+     * Inicia/reaproveita o checkout para um valor em aberto do cliente (contrato, orçamento, venda, avulso, OS, marketing).
+     */
+    public function iniciarCliente(): void
+    {
+        AuthMiddleware::requireRoles([AuthMiddleware::ROLE_CLIENTE]);
+        $this->requirePost();
+
+        $entidade = trim((string)($_POST['entidade'] ?? ''));
+        $entidadeId = (int)($_POST['entidade_id'] ?? 0);
+        $competencia = trim((string)($_POST['competencia'] ?? date('Y-m')));
+
+        try {
+            $recService = new \app\Services\ReceivablesService();
+            $mpId = $recService->gerarOuObterCobrancaParaCliente(
+                $entidade,
+                $entidadeId,
+                (int)AuthMiddleware::ownerClientId(),
+                $competencia
+            );
+            $this->redirect('/m/pagamentos/pagar/' . $mpId);
+        } catch (Throwable $e) {
+            $this->flash('error', 'Não foi possível iniciar o pagamento: ' . $e->getMessage());
+            $this->redirect('/m/pagamentos');
+        }
     }
 
     public function nova(): void
@@ -140,7 +217,7 @@ final class PagamentosController extends ModuleController
         $publicConfig = $this->configRepo->getPublicCheckoutConfig();
         $preferenceId = null;
 
-        // Quando Transferência/Outros Meios estiver habilitado e a cobrança ainda estiver aberta,
+        // Quando Transferência/Conta Mercado Pago estiver habilitada e a cobrança ainda estiver aberta,
         // cria opcionalmente uma Preference para habilitar Transferência via Conta Mercado Pago no Brick.
         if (
             $publicConfig['configured']
@@ -151,14 +228,25 @@ final class PagamentosController extends ModuleController
             $preferenceId = $this->service->criarPreferenceCheckout((int)$cobranca['id'], $returnUrl);
         }
 
+        $isCliente = AuthMiddleware::isCliente();
+        $recService = new \app\Services\ReceivablesService();
+        $detalheCompleto = $recService->getDetalheCompleto(
+            'mp_pagamento',
+            (int)$cobranca['id'],
+            $isCliente ? (int)AuthMiddleware::ownerClientId() : null
+        );
+
         $this->renderModuleView('pagar', [
-            'title'        => 'Pagamento #' . (int)$cobranca['id'] . ' — Mercado Pago',
-            'cobranca'     => $cobranca,
-            'publicConfig' => $publicConfig,
-            'preferenceId' => $preferenceId,
-            'isAdmin'      => AuthMiddleware::isAdmin(),
-            'isSuperAdmin' => AuthMiddleware::isSuperAdmin(),
-            'isStaff'      => AuthMiddleware::isStaff(),
+            'title'            => 'Pagamento #' . (int)$cobranca['id'] . ' — Mercado Pago',
+            'cobranca'         => $cobranca,
+            'detalheCompleto'  => $detalheCompleto,
+            'publicConfig'     => $publicConfig,
+            'preferenceId'     => $preferenceId,
+            'isCliente'        => $isCliente,
+            'isAdmin'          => AuthMiddleware::isAdmin(),
+            'isSuperAdmin'     => AuthMiddleware::isSuperAdmin(),
+            'isStaff'          => AuthMiddleware::isStaff(),
+            'plataformasBaixa' => \app\Services\ReceivablesService::PLATAFORMAS_BAIXA,
         ]);
     }
 
@@ -251,12 +339,26 @@ final class PagamentosController extends ModuleController
 
     public function baixarManual(string $id): void
     {
-        AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN]);
+        AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN, AuthMiddleware::ROLE_TECNICO], 'acesso_financeiro');
         $this->requirePost();
 
+        $plataforma = Security::sanitizeInput($_POST['plataforma'] ?? 'Outra Plataforma / Manual');
+        $plataformaOutro = Security::sanitizeInput($_POST['plataforma_outro'] ?? '');
+        if ($plataforma === 'Outra Plataforma' && $plataformaOutro !== '') {
+            $plataforma = $plataformaOutro;
+        }
+        $dataPgto = trim((string)($_POST['data_pagamento'] ?? date('Y-m-d')));
+        $obs = Security::sanitizeInput($_POST['observacao'] ?? '');
+
         try {
-            $ok = $this->service->baixarManualmente((int)$id);
-            $this->flash($ok ? 'success' : 'warning', $ok ? 'Baixa manual registrada com sucesso.' : 'Cobrança já estava paga ou não encontrada.');
+            $ok = $this->service->baixarManualmente(
+                (int)$id,
+                $plataforma,
+                $dataPgto,
+                $obs,
+                (int)AuthMiddleware::userId()
+            );
+            $this->flash($ok ? 'success' : 'warning', $ok ? 'Baixa manual registrada com sucesso (' . $plataforma . ').' : 'Cobrança já estava paga ou não encontrada.');
         } catch (Throwable $e) {
             $this->flash('error', 'Erro ao registrar baixa manual: ' . $e->getMessage());
         }

@@ -1,5 +1,20 @@
 <?php require_once APP_PATH . '/Views/layout/header.php'; ?>
 
+<?php if (!empty($valoresAbertosQtd)): ?>
+<div class="mb-5 p-4 sm:p-5 rounded-xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
+    <div class="flex items-center gap-3 min-w-0">
+        <span class="w-10 h-10 shrink-0 rounded-full bg-amber-500 text-white flex items-center justify-center"><i class="fas fa-wallet"></i></span>
+        <div class="min-w-0">
+            <p class="text-sm font-bold text-amber-950">Você possui <?= (int)$valoresAbertosQtd ?> valor(es) em aberto</p>
+            <p class="text-xs text-amber-800">Total pendente: <strong>R$ <?= number_format((float)($valoresAbertosTotal ?? 0), 2, ',', '.') ?></strong></p>
+        </div>
+    </div>
+    <a href="<?= BASE_URL ?>/m/pagamentos" class="inline-flex items-center justify-center px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm whitespace-nowrap shrink-0">
+        <i class="fas fa-credit-card mr-1.5"></i> Acessar Valores em Aberto &rarr;
+    </a>
+</div>
+<?php endif; ?>
+
 <!-- Cards de Acesso Rápido — Portal do Cliente DevSolutio -->
 <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
     <a href="<?= BASE_URL ?>/client/chamados" class="bg-white rounded-xl shadow-sm p-5 border-l-4 border-corpBlue-500 hover:shadow transition-shadow block min-w-0">

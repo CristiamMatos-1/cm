@@ -143,8 +143,8 @@ $ambiente = $config['ambiente'] ?? 'sandbox';
 
                 <label class="flex items-start justify-between gap-3 p-4 rounded-xl border border-gray-200 hover:border-corpBlue-300 cursor-pointer">
                     <div>
-                        <div class="font-bold text-gray-800 text-sm"><i class="fas fa-university text-indigo-600 mr-1"></i> Transferência / Outros</div>
-                        <p class="text-xs text-gray-500 mt-1">Habilita Transferência via Conta Mercado Pago e Boleto Bancário / PEC no Payment Brick.</p>
+                        <div class="font-bold text-gray-800 text-sm"><i class="fas fa-university text-indigo-600 mr-1"></i> Transferência / Conta Mercado Pago</div>
+                        <p class="text-xs text-gray-500 mt-1">Habilita Transferência via Conta Mercado Pago no Payment Brick.</p>
                     </div>
                     <input type="checkbox" name="enable_bank_transfer" value="1" <?= !empty($config['enable_bank_transfer']) ? 'checked' : '' ?> class="h-5 w-5 text-corpBlue-600 rounded mt-0.5">
                 </label>

@@ -110,7 +110,7 @@ $expirado = $budget['status'] === 'expirado';
                             <input type="hidden" name="token" value="<?= Security::esc($budget['token_autorizacao']) ?>">
                             <input type="hidden" name="csrf_token" value="<?= Security::esc($csrf_token) ?>">
                             <button type="submit" name="modo_pagamento" value="agora" class="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-4 rounded-xl transition duration-200 flex items-center justify-center shadow">
-                                <i class="fas fa-qrcode mr-2"></i> Aprovar e Pagar Agora (Pix / Cartão / Boleto)
+                                <i class="fas fa-qrcode mr-2"></i> Aprovar e Pagar Agora (Pix / Cartão)
                             </button>
                             <button type="submit" name="modo_pagamento" value="depois" class="w-full bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 font-semibold py-2.5 px-4 rounded-xl transition duration-200 flex items-center justify-center">
                                 <i class="fas fa-clock mr-2"></i> Aprovar e Pagar Depois

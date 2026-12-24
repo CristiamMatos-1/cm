@@ -58,7 +58,7 @@ final class ModuleRegistry
             if (AuthMiddleware::hasClientPermission('ver_financeiro')) {
                 $menu[] = ['href' => '/client/contratos', 'icon' => 'fa-file-signature', 'label' => 'Contratos', 'section' => 'Financeiro & NF', 'match' => ['/client/contratos']];
                 $menu[] = ['href' => '/client/notas', 'icon' => 'fa-file-invoice', 'label' => 'Notas Fiscais', 'section' => 'Financeiro & NF', 'match' => ['/client/notas']];
-                $menu[] = ['href' => '/m/pagamentos', 'icon' => 'fa-credit-card', 'label' => 'Pagamentos', 'section' => 'Financeiro & NF', 'match' => ['/m/pagamentos']];
+                $menu[] = ['href' => '/m/pagamentos', 'icon' => 'fa-credit-card', 'label' => 'Valores em Aberto', 'section' => 'Financeiro & NF', 'match' => ['/m/pagamentos']];
             }
             if (AuthMiddleware::hasClientPermission('gerenciar_patrimonio')) {
                 $menu[] = ['href' => '/client/patrimonio', 'icon' => 'fa-desktop', 'label' => 'Meu Patrimônio', 'section' => 'Patrimônio', 'match' => ['/client/patrimonio']];
@@ -85,7 +85,7 @@ final class ModuleRegistry
             }
             if (AuthMiddleware::hasPermission('acesso_financeiro')) {
                 $menu[] = ['href' => '/m/pagamentos', 'icon' => 'fa-credit-card', 'label' => 'Pagamentos MP', 'section' => 'Financeiro', 'match' => ['/m/pagamentos']];
-                $menu[] = ['href' => '/admin/contabil', 'icon' => 'fa-file-invoice-dollar', 'label' => 'Financeiro Contábil', 'section' => 'Financeiro', 'match' => ['/admin/contabil']];
+                $menu[] = ['href' => '/admin/contabil', 'icon' => 'fa-file-invoice-dollar', 'label' => 'Gestão Financeira', 'section' => 'Financeiro', 'match' => ['/admin/contabil', '/admin/darbaixarecebivel']];
             }
             if (AuthMiddleware::hasPermission('gerar_relatorios')) {
                 $menu[] = ['href' => '/admin/relatorios', 'icon' => 'fa-chart-bar', 'label' => 'Relatórios', 'section' => 'Gestão', 'match' => ['/admin/relatorios']];
@@ -108,7 +108,7 @@ final class ModuleRegistry
                 ['href' => '/admin/projetos', 'icon' => 'fa-project-diagram', 'label' => 'Eng. de Software', 'section' => 'Operação', 'match' => ['/admin/projetos', '/admin/novoprojeto', '/admin/editarprojeto']],
                 ['href' => '/admin/clientes', 'icon' => 'fa-users', 'label' => 'Clientes', 'section' => 'Gestão', 'match' => ['/admin/clientes', '/admin/editarcliente']],
                 ['href' => '/admin/financeiro', 'icon' => 'fa-file-signature', 'label' => 'Contratos e NF', 'section' => 'Financeiro', 'match' => ['/admin/financeiro', '/admin/novocontrato', '/admin/editarcontrato', '/admin/novanota', '/admin/editarnota']],
-                ['href' => '/admin/contabil', 'icon' => 'fa-file-invoice-dollar', 'label' => 'Financeiro Contábil', 'section' => 'Financeiro', 'match' => ['/admin/contabil']],
+                ['href' => '/admin/contabil', 'icon' => 'fa-file-invoice-dollar', 'label' => 'Gestão Financeira', 'section' => 'Financeiro', 'match' => ['/admin/contabil', '/admin/darbaixarecebivel']],
                 ['href' => '/admin/relatorios', 'icon' => 'fa-print', 'label' => 'Relatórios e Balanço', 'section' => 'Gestão', 'match' => ['/admin/relatorios']],
                 ['href' => '/admin/usuarios', 'icon' => 'fa-user-shield', 'label' => 'Usuários & Permissões', 'section' => 'Sistema', 'match' => ['/admin/usuarios', '/admin/novousuario', '/admin/editarusuario']],
                 ['href' => '/admin/mensagensAutomaticas', 'icon' => 'fa-robot', 'label' => 'Mensagens Automáticas', 'section' => 'Sistema', 'match' => ['/admin/mensagensautomaticas']],

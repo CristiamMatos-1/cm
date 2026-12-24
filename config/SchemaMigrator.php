@@ -17,7 +17,7 @@ final class SchemaMigrator
 
     public static function ensureIfNeeded(): void
     {
-        if (self::$checkedInProcess || !empty($_SESSION['__schema_v5_1_ready'])) {
+        if (self::$checkedInProcess || !empty($_SESSION['__schema_v5_2_ready'])) {
             return;
         }
         self::$checkedInProcess = true;
@@ -26,7 +26,7 @@ final class SchemaMigrator
             $pdo = Database::connection();
             if (self::isAlreadyMigrated($pdo)) {
                 if (session_status() === PHP_SESSION_ACTIVE) {
-                    $_SESSION['__schema_v5_1_ready'] = true;
+                    $_SESSION['__schema_v5_2_ready'] = true;
                 }
                 return;
             }
@@ -34,10 +34,10 @@ final class SchemaMigrator
             self::migrate($pdo);
 
             if (self::isAlreadyMigrated($pdo) && session_status() === PHP_SESSION_ACTIVE) {
-                $_SESSION['__schema_v5_1_ready'] = true;
+                $_SESSION['__schema_v5_2_ready'] = true;
             }
         } catch (Throwable $e) {
-            error_log('[SchemaMigrator] Aviso ao verificar/migrar schema v5.1: ' . $e->getMessage());
+            error_log('[SchemaMigrator] Aviso ao verificar/migrar schema v5.2: ' . $e->getMessage());
         }
     }
 
@@ -72,11 +72,14 @@ final class SchemaMigrator
             && self::columnExists($pdo, 'contracts', 'dia_vencimento')
             && self::columnExists($pdo, 'invoices', 'arquivo_xml_url')
             && self::columnExists($pdo, 'budgets', 'pagar_depois')
+            && self::columnExists($pdo, 'budgets', 'pago')
             && self::columnExists($pdo, 'avulso_services', 'mp_pagamento_id')
             && self::columnExists($pdo, 'tickets', 'prioridade')
             && self::columnExists($pdo, 'tickets', 'categoria')
             && self::columnExists($pdo, 'tickets', 'solicitante_nome')
             && self::columnExists($pdo, 'tickets', 'os_id')
+            && self::columnExists($pdo, 'mp_pagamentos', 'baixa_plataforma')
+            && self::columnExists($pdo, 'financeiro_contabil', 'forma_recebimento')
             && self::columnTypeContains($pdo, 'users', 'perfil', 'superadmin')
             && self::columnTypeContains($pdo, 'users', 'perfil', 'engenheiro')
             && self::columnTypeContains($pdo, 'mp_pagamentos', 'origem_tipo', 'venda')
@@ -256,6 +259,11 @@ final class SchemaMigrator
             ['budgets', 'forma_pagamento_escolhida', "ALTER TABLE `budgets` ADD COLUMN `forma_pagamento_escolhida` VARCHAR(40) NULL"],
             ['budgets', 'pagar_depois', "ALTER TABLE `budgets` ADD COLUMN `pagar_depois` TINYINT(1) NOT NULL DEFAULT 0"],
             ['budgets', 'mp_pagamento_id', "ALTER TABLE `budgets` ADD COLUMN `mp_pagamento_id` INT NULL"],
+            ['budgets', 'pago', "ALTER TABLE `budgets` ADD COLUMN `pago` TINYINT(1) NOT NULL DEFAULT 0"],
+            ['budgets', 'pago_em', "ALTER TABLE `budgets` ADD COLUMN `pago_em` DATETIME NULL"],
+            ['financeiro_contabil', 'forma_recebimento', "ALTER TABLE `financeiro_contabil` ADD COLUMN `forma_recebimento` VARCHAR(80) NULL"],
+            ['financeiro_contabil', 'observacao_baixa', "ALTER TABLE `financeiro_contabil` ADD COLUMN `observacao_baixa` TEXT NULL"],
+            ['financeiro_contabil', 'baixado_por', "ALTER TABLE `financeiro_contabil` ADD COLUMN `baixado_por` INT NULL"],
             ['avulso_services', 'mp_pagamento_id', "ALTER TABLE `avulso_services` ADD COLUMN `mp_pagamento_id` INT NULL"],
             ['avulso_services', 'aprovado_em', "ALTER TABLE `avulso_services` ADD COLUMN `aprovado_em` DATETIME NULL"],
             ['avulso_services', 'pagar_depois', "ALTER TABLE `avulso_services` ADD COLUMN `pagar_depois` TINYINT(1) NOT NULL DEFAULT 0"],
@@ -767,13 +775,30 @@ final class SchemaMigrator
             }
         }
 
-        // Expansão idempotente de ENUMs v5.0 em tabelas já existentes
+        // Expansão idempotente de ENUMs v5.0 e colunas v5.2 em tabelas já existentes
         if (self::tableExists($pdo, 'mp_pagamentos') && !self::columnTypeContains($pdo, 'mp_pagamentos', 'origem_tipo', 'venda')) {
             try {
                 $pdo->exec("ALTER TABLE `mp_pagamentos` MODIFY `origem_tipo` ENUM('marketing_mensalidade', 'os', 'contrato', 'avulso', 'orcamento', 'venda', 'servico_avulso') NOT NULL DEFAULT 'avulso'");
                 $applied[] = 'ALTER mp_pagamentos.origem_tipo (+orcamento,+venda,+servico_avulso)';
             } catch (Throwable $e) {
                 error_log('[SchemaMigrator] mp_pagamentos.origem_tipo: ' . $e->getMessage());
+            }
+        }
+        if (self::tableExists($pdo, 'mp_pagamentos')) {
+            $mpCols = [
+                'baixa_plataforma' => "ALTER TABLE `mp_pagamentos` ADD COLUMN `baixa_plataforma` VARCHAR(80) NULL",
+                'baixa_observacao' => "ALTER TABLE `mp_pagamentos` ADD COLUMN `baixa_observacao` TEXT NULL",
+                'baixado_por'      => "ALTER TABLE `mp_pagamentos` ADD COLUMN `baixado_por` INT NULL",
+            ];
+            foreach ($mpCols as $col => $sql) {
+                if (!self::columnExists($pdo, 'mp_pagamentos', $col)) {
+                    try {
+                        $pdo->exec($sql);
+                        $applied[] = "ALTER mp_pagamentos.{$col}";
+                    } catch (Throwable $e) {
+                        error_log("[SchemaMigrator] mp_pagamentos.{$col}: " . $e->getMessage());
+                    }
+                }
             }
         }
         if (self::tableExists($pdo, 'notificacoes_log') && !self::columnTypeContains($pdo, 'notificacoes_log', 'tipo_pendencia', 'orcamento_pendente_lembrete')) {
@@ -812,7 +837,7 @@ final class SchemaMigrator
                     ':chave'   => 'contrato_vencimento',
                     ':titulo'  => 'Lembrete Mensal de Vencimento de Contrato',
                     ':assunto' => 'DevSolutio — Lembrete de Mensalidade do Contrato ({{vencimento}})',
-                    ':tpl'     => 'Olá, {{nome_cliente}}! Passando para lembrar que a mensalidade do seu contrato DevSolutio ({{descricao}}) no valor de R$ {{valor}} vence em {{vencimento}}. Você pode pagar rapidamente via Pix, Cartão ou Boleto pelo link: {{link_pagamento}}. Qualquer dúvida, conte com a nossa equipe!',
+                    ':tpl'     => 'Olá, {{nome_cliente}}! Passando para lembrar que a mensalidade do seu contrato DevSolutio ({{descricao}}) no valor de R$ {{valor}} vence em {{vencimento}}. Você pode pagar rapidamente via Pix ou Cartão pelo link: {{link_pagamento}}. Qualquer dúvida, conte com a nossa equipe!',
                     ':cd'      => 24,
                 ]);
             } catch (Throwable $e) {

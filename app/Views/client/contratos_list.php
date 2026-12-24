@@ -89,7 +89,7 @@ $competencia = $competencia ?? date('Y-m');
                             <form action="<?= BASE_URL ?>/client/pagarContrato/<?= $cid ?>" method="POST">
                                 <input type="hidden" name="csrf_token" value="<?= Security::esc($csrf_token ?? '') ?>">
                                 <button type="submit" class="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg text-xs font-bold shadow-sm">
-                                    <i class="fas fa-credit-card mr-1"></i> Pagar Mensalidade (Pix / Cartão / Boleto)
+                                    <i class="fas fa-credit-card mr-1"></i> Pagar Mensalidade (Pix / Cartão)
                                 </button>
                             </form>
                             <?php endif; ?>

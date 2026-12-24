@@ -79,7 +79,7 @@ use app\Helpers\Security;
                         </button>
                     <?php elseif (($o['status'] ?? '') === 'aprovado' && $mpId > 0): ?>
                         <a href="<?= BASE_URL ?>/m/pagamentos/pagar/<?= $mpId ?>" class="bg-corpBlue-600 hover:bg-corpBlue-700 text-white px-5 py-2 rounded-lg text-sm font-bold shadow-sm">
-                            <i class="fas fa-credit-card mr-1"></i> Ir para Pagamento (Pix / Cartão / Boleto)
+                            <i class="fas fa-credit-card mr-1"></i> Ir para Pagamento (Pix / Cartão)
                         </a>
                     <?php endif; ?>
                 </div>
@@ -100,14 +100,14 @@ use app\Helpers\Security;
         <p class="text-2xl font-extrabold text-corpBlue-900 mb-4" id="orc-modal-valor"></p>
 
         <div class="bg-blue-50 border border-blue-100 rounded-xl p-3 text-xs text-blue-900 mb-4">
-            <i class="fas fa-shield-alt mr-1"></i> Ao aprovar, você pode pagar imediatamente via <strong>Pix, Cartão de Crédito ou Boleto (Mercado Pago)</strong> ou escolher <strong>Pagar Depois</strong> para manter a pendência em aberto.
+            <i class="fas fa-shield-alt mr-1"></i> Ao aprovar, você pode pagar imediatamente via <strong>Pix ou Cartão de Crédito (Mercado Pago)</strong> ou escolher <strong>Pagar Depois</strong> para manter a pendência em aberto.
         </div>
 
         <form id="form-aprovar-orcamento" method="POST" class="space-y-3">
             <input type="hidden" name="csrf_token" value="<?= Security::esc($csrf_token) ?>">
             <input type="hidden" name="acao" value="aprovar">
             <button type="submit" name="modo_pagamento" value="agora" class="w-full flex items-center justify-center gap-2 bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-4 rounded-xl text-sm shadow">
-                <i class="fas fa-qrcode"></i> Aprovar e Pagar Agora (Pix / Cartão / Boleto)
+                <i class="fas fa-qrcode"></i> Aprovar e Pagar Agora (Pix / Cartão)
             </button>
             <button type="submit" name="modo_pagamento" value="depois" class="w-full flex items-center justify-center gap-2 bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 font-semibold py-2.5 px-4 rounded-xl text-sm">
                 <i class="fas fa-clock"></i> Aprovar e Pagar Depois

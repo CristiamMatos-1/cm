@@ -67,11 +67,28 @@ class ClientController extends Controller {
             }
         }
 
+        $valoresAbertosQtd = 0;
+        $valoresAbertosTotal = 0.0;
+        try {
+            $recService = new \app\Services\ReceivablesService();
+            $recClient = $recService->listarRecebiveis([
+                'cliente_id'               => $clienteId,
+                'status'                   => 'pendente',
+                'apenas_aprovados_cliente' => true,
+            ]);
+            $valoresAbertosQtd = (int)($recClient['resumo']['qtd_pendente'] ?? 0);
+            $valoresAbertosTotal = (float)($recClient['resumo']['total_pendente'] ?? 0);
+        } catch (\Throwable $e) {
+            error_log('[ClientController::index] receivables: ' . $e->getMessage());
+        }
+
         $this->view('dashboard/client', [
             'title'               => 'Painel do Cliente',
             'totalChamados'       => $totalChamados,
             'contratosAtivos'     => $contratosAtivos,
             'orcamentosPendentes' => $orcamentosPendentes,
+            'valoresAbertosQtd'   => $valoresAbertosQtd,
+            'valoresAbertosTotal' => $valoresAbertosTotal,
             'totalNotas'          => count($notas),
             'totalProjetos'       => count($projetos),
             'totalAvulsos'        => count($avulsos),

@@ -30,15 +30,27 @@ $docType = strlen($cpfDigits) > 11 ? 'CNPJ' : 'CPF';
     <!-- Cabeçalho Resumo -->
     <div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
         <div class="p-6 bg-corpBlue-900 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-                <p class="text-xs uppercase text-blue-200">Descrição do Serviço</p>
-                <h3 class="text-lg font-bold"><?= Security::esc($cobranca['descricao']) ?></h3>
-                <p class="text-xs text-blue-200 mt-1">
-                    Cliente: <?= Security::esc($cobranca['cliente_nome']) ?>
-                    · Vencimento: <?= date('d/m/Y', strtotime((string)$cobranca['vencimento'])) ?>
-                </p>
+            <div class="min-w-0">
+                <?php if (!empty($isCliente)): ?>
+                    <p class="text-xs uppercase text-blue-200"><?= Security::esc($detalheCompleto['origem_label'] ?? 'Pagamento DevSolutio') ?></p>
+                    <h3 class="text-lg font-bold"><?= Security::esc($detalheCompleto['titulo'] ?? ('Pagamento #' . (int)$cobranca['id'])) ?></h3>
+                    <p class="text-xs text-blue-200 mt-1">
+                        Vencimento: <?= date('d/m/Y', strtotime((string)$cobranca['vencimento'])) ?>
+                    </p>
+                    <button type="button" onclick="document.getElementById('modal-checkout-detalhes').classList.remove('hidden')"
+                            class="mt-3 inline-flex items-center px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-semibold border border-white/20">
+                        <i class="fas fa-info-circle mr-1.5"></i> Maiores detalhes
+                    </button>
+                <?php else: ?>
+                    <p class="text-xs uppercase text-blue-200">Descrição do Serviço</p>
+                    <h3 class="text-lg font-bold"><?= Security::esc($cobranca['descricao']) ?></h3>
+                    <p class="text-xs text-blue-200 mt-1">
+                        Cliente: <?= Security::esc($cobranca['cliente_nome']) ?>
+                        · Vencimento: <?= date('d/m/Y', strtotime((string)$cobranca['vencimento'])) ?>
+                    </p>
+                <?php endif; ?>
             </div>
-            <div class="text-left sm:text-right">
+            <div class="text-left sm:text-right shrink-0">
                 <p class="text-xs uppercase text-blue-200">Total a Pagar</p>
                 <p class="text-3xl font-extrabold">R$ <?= number_format((float)$cobranca['valor'], 2, ',', '.') ?></p>
             </div>
@@ -52,11 +64,13 @@ $docType = strlen($cpfDigits) > 11 ? 'CNPJ' : 'CPF';
                 </div>
                 <h4 class="text-xl font-bold text-green-800">Pagamento Aprovado!</h4>
                 <p class="text-sm text-gray-600">
-                    Baixa confirmada automaticamente
+                    Baixa confirmada
                     <?php if (!empty($cobranca['pago_em'])): ?>
                         em <?= date('d/m/Y H:i', strtotime((string)$cobranca['pago_em'])) ?>
                     <?php endif; ?>
-                    <?php if (!empty($cobranca['payment_method_id'])): ?>
+                    <?php if (!empty($cobranca['baixa_plataforma'])): ?>
+                        via <strong><?= Security::esc($cobranca['baixa_plataforma']) ?></strong>
+                    <?php elseif (!empty($cobranca['payment_method_id'])): ?>
                         via <strong class="uppercase"><?= Security::esc($cobranca['payment_method_id']) ?></strong>
                     <?php endif; ?>.
                 </p>
@@ -115,15 +129,15 @@ $docType = strlen($cpfDigits) > 11 ? 'CNPJ' : 'CPF';
                     </div>
                 </div>
 
-                <!-- Painel Ticket / Boleto / Transferência externa -->
+                <!-- Painel Comprovante / Transferência externa -->
                 <div id="mp-ticket-panel" class="<?= !empty($cobranca['ticket_url']) && empty($cobranca['qr_code']) ? '' : 'hidden' ?> mb-6 p-5 rounded-xl bg-blue-50 border border-blue-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
                         <h4 class="font-bold text-blue-900 text-sm"><i class="fas fa-file-invoice mr-1"></i> Documento de Pagamento Gerado</h4>
-                        <p class="text-xs text-blue-700 mt-1">Abra o boleto ou comprovante de transferência oficial do Mercado Pago no botão ao lado.</p>
+                        <p class="text-xs text-blue-700 mt-1">Abra o comprovante de pagamento oficial do Mercado Pago no botão ao lado.</p>
                     </div>
                     <a id="mp-ticket-link" href="<?= Security::esc($cobranca['ticket_url'] ?? '#') ?>" target="_blank" rel="noopener noreferrer"
                        class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow whitespace-nowrap">
-                        <i class="fas fa-external-link-alt mr-1"></i> Abrir Boleto / Comprovante
+                        <i class="fas fa-external-link-alt mr-1"></i> Abrir Comprovante
                     </a>
                 </div>
 
@@ -132,7 +146,7 @@ $docType = strlen($cpfDigits) > 11 ? 'CNPJ' : 'CPF';
                         <p class="font-bold"><i class="fas fa-exclamation-triangle mr-1"></i> Checkout Mercado Pago indisponível no momento</p>
                         <p class="text-xs">As credenciais oficiais do Mercado Pago (Public Key e Access Token) ainda não foram configuradas pelo Superadministrador.</p>
                         <?php if (!empty($isSuperAdmin)): ?>
-                            <a href="<?= BASE_URL ?>/m/pagamentos/configuracoes" class="inline-block mt-1 text-xs font-bold underline text-purple-800">Ir para Configurações Mercado Pago (Superadmin) →</a>
+                            <a href="<?= BASE_URL ?>/m/pagamentos/configuracoes" class="inline-block mt-1 text-xs font-bold underline text-purple-800">Ir para Configurações Mercado Pago (Superadmin) &rarr;</a>
                         <?php endif; ?>
                     </div>
                 <?php else: ?>
@@ -172,20 +186,135 @@ $docType = strlen($cpfDigits) > 11 ? 'CNPJ' : 'CPF';
                         </button>
                     </form>
                     <?php endif; ?>
-                    <?php if (!empty($isAdmin)): ?>
-                    <form action="<?= BASE_URL ?>/m/pagamentos/baixarManual/<?= (int)$cobranca['id'] ?>" method="POST" data-confirm="Confirmar baixa manual desta cobrança como PAGA?">
-                        <input type="hidden" name="csrf_token" value="<?= Security::esc($csrf_token ?? '') ?>">
-                        <button type="submit" class="px-4 py-2 rounded-lg bg-green-600 text-white hover:bg-green-700 text-xs font-semibold">
-                            <i class="fas fa-check-double mr-1"></i> Dar Baixa Manual
-                        </button>
-                    </form>
-                    <?php endif; ?>
+                    <button type="button" onclick="document.getElementById('modal-baixa-checkout').classList.remove('hidden')"
+                            class="px-4 py-2 rounded-lg bg-green-600 text-white hover:bg-green-700 text-xs font-semibold shadow-sm">
+                        <i class="fas fa-check-double mr-1"></i> Dar Baixa (Outra Plataforma / Manual)
+                    </button>
                 </div>
                 <?php endif; ?>
             <?php endif; ?>
         </div>
     </div>
 </div>
+
+<!-- Modal Maiores Detalhes (para cliente visualizar por completo o que está sendo pago) -->
+<?php if (!empty($detalheCompleto)): ?>
+<div id="modal-checkout-detalhes" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[88vh] flex flex-col overflow-hidden">
+        <div class="bg-corpBlue-900 text-white px-5 py-4 flex items-center justify-between shrink-0">
+            <div>
+                <p class="text-[11px] uppercase text-blue-200"><?= Security::esc($detalheCompleto['origem_label'] ?? 'Detalhamento') ?></p>
+                <h3 class="text-base font-bold"><?= Security::esc($detalheCompleto['titulo'] ?? ('Pagamento #' . (int)$cobranca['id'])) ?></h3>
+            </div>
+            <button type="button" onclick="document.getElementById('modal-checkout-detalhes').classList.add('hidden')" class="text-white/80 hover:text-white text-2xl leading-none">&times;</button>
+        </div>
+        <div class="p-5 overflow-y-auto space-y-4 text-sm text-gray-700">
+            <?php if (!empty($detalheCompleto['campos_extras'])): ?>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                    <?php foreach ($detalheCompleto['campos_extras'] as $ek => $ev): if ($ev): ?>
+                        <div class="p-2.5 rounded-lg bg-blue-50/60 border border-blue-100">
+                            <span class="text-gray-500"><?= Security::esc($ek) ?>:</span>
+                            <strong class="text-gray-800"><?= Security::esc((string)$ev) ?></strong>
+                        </div>
+                    <?php endif; endforeach; ?>
+                </div>
+            <?php endif; ?>
+
+            <div>
+                <h4 class="text-xs font-bold uppercase text-gray-500 mb-1.5">Descrição Completa da Execução / Serviço</h4>
+                <div class="p-4 rounded-xl bg-gray-50 border border-gray-200 whitespace-pre-wrap break-words leading-relaxed">
+                    <?= Security::esc($detalheCompleto['descricao'] ?? $cobranca['descricao']) ?>
+                </div>
+            </div>
+
+            <?php if (!empty($detalheCompleto['itens'])): ?>
+                <div>
+                    <h4 class="text-xs font-bold uppercase text-gray-500 mb-1.5">Itens Discriminados</h4>
+                    <div class="overflow-x-auto border border-gray-200 rounded-xl">
+                        <table class="min-w-full divide-y divide-gray-200 text-xs">
+                            <thead class="bg-gray-50">
+                                <tr>
+                                    <th class="px-3 py-2 text-left">Item</th>
+                                    <th class="px-3 py-2 text-center">Qtd</th>
+                                    <th class="px-3 py-2 text-right">Unit.</th>
+                                    <th class="px-3 py-2 text-right">Subtotal</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-gray-100">
+                                <?php foreach ($detalheCompleto['itens'] as $it): ?>
+                                <tr>
+                                    <td class="px-3 py-2 font-medium text-gray-800"><?= Security::esc($it['descricao'] ?? '-') ?></td>
+                                    <td class="px-3 py-2 text-center"><?= Security::esc((string)($it['quantidade'] ?? 1)) ?></td>
+                                    <td class="px-3 py-2 text-right whitespace-nowrap">R$ <?= number_format((float)($it['valor_unitario'] ?? 0), 2, ',', '.') ?></td>
+                                    <td class="px-3 py-2 text-right font-bold whitespace-nowrap">R$ <?= number_format((float)($it['subtotal'] ?? 0), 2, ',', '.') ?></td>
+                                </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            <?php endif; ?>
+        </div>
+        <div class="px-5 py-3.5 bg-gray-50 border-t border-gray-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <div class="flex flex-wrap gap-2">
+                <?php if (!empty($detalheCompleto['print_url'])): ?>
+                    <a href="<?= BASE_URL . Security::esc($detalheCompleto['print_url']) ?>" target="_blank" class="px-3 py-1.5 rounded-lg bg-corpBlue-600 hover:bg-corpBlue-700 text-white text-xs font-semibold">
+                        <i class="fas fa-print mr-1"></i> Imprimir (A4)
+                    </a>
+                <?php endif; ?>
+                <?php if (!empty($detalheCompleto['pdf_url'])): ?>
+                    <a href="<?= BASE_URL . Security::esc($detalheCompleto['pdf_url']) ?>" class="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold">
+                        <i class="fas fa-file-pdf mr-1"></i> Baixar em PDF
+                    </a>
+                <?php endif; ?>
+            </div>
+            <button type="button" onclick="document.getElementById('modal-checkout-detalhes').classList.add('hidden')" class="px-4 py-2 rounded-lg bg-gray-200 hover:bg-gray-300 text-gray-800 text-xs font-bold">
+                Fechar
+            </button>
+        </div>
+    </div>
+</div>
+<?php endif; ?>
+
+<!-- Modal Baixa Manual Administrativa (Outra Plataforma) -->
+<?php if (!empty($isStaff) && !$isPaid && !$isCancelled): ?>
+<div id="modal-baixa-checkout" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden">
+        <div class="bg-emerald-700 text-white px-5 py-4 flex items-center justify-between">
+            <h3 class="text-base font-bold"><i class="fas fa-check-double mr-2"></i> Dar Baixa em Pagamento</h3>
+            <button type="button" onclick="document.getElementById('modal-baixa-checkout').classList.add('hidden')" class="text-white/80 hover:text-white text-xl leading-none">&times;</button>
+        </div>
+        <form action="<?= BASE_URL ?>/m/pagamentos/baixarManual/<?= (int)$cobranca['id'] ?>" method="POST" class="p-5 space-y-4">
+            <input type="hidden" name="csrf_token" value="<?= Security::esc($csrf_token ?? '') ?>">
+            <div>
+                <label class="block text-xs font-bold text-gray-700 uppercase mb-1">Plataforma / Forma de Recebimento *</label>
+                <select name="plataforma" required onchange="document.getElementById('wrap-ck-outro').classList.toggle('hidden', this.value !== 'Outra Plataforma')"
+                        class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white">
+                    <?php foreach (($plataformasBaixa ?? []) as $val => $lbl): ?>
+                        <option value="<?= Security::esc($val) ?>"><?= Security::esc($lbl) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div id="wrap-ck-outro" class="hidden">
+                <label class="block text-xs font-bold text-gray-700 uppercase mb-1">Informe qual plataforma / banco</label>
+                <input type="text" name="plataforma_outro" placeholder="Ex: Nubank, PagSeguro, Asaas..." class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm">
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-gray-700 uppercase mb-1">Data do Recebimento *</label>
+                <input type="date" name="data_pagamento" value="<?= date('Y-m-d') ?>" required class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm">
+            </div>
+            <div>
+                <label class="block text-xs font-bold text-gray-700 uppercase mb-1">Observação / Comprovante (Opcional)</label>
+                <textarea name="observacao" rows="2" placeholder="Referência do recebimento externo..." class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm"></textarea>
+            </div>
+            <div class="flex justify-end gap-2 pt-2 border-t">
+                <button type="button" onclick="document.getElementById('modal-baixa-checkout').classList.add('hidden')" class="px-4 py-2 rounded-lg border border-gray-300 text-xs font-semibold">Cancelar</button>
+                <button type="submit" class="px-5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow">Confirmar Baixa</button>
+            </div>
+        </form>
+    </div>
+</div>
+<?php endif; ?>
 
 <?php if (!$isPaid && !$isCancelled && !empty($publicConfig['configured'])): ?>
 <script src="https://sdk.mercadopago.com/js/v2"></script>
@@ -326,7 +455,7 @@ $docType = strlen($cpfDigits) > 11 ? 'CNPJ' : 'CPF';
         if (data.ticket_url) {
             ticketPanel.classList.remove('hidden');
             ticketLink.href = data.ticket_url;
-            showFeedback('info', 'Documento gerado com sucesso! Acesse o boleto/comprovante para concluir o pagamento.');
+            showFeedback('info', 'Documento gerado com sucesso! Acesse o comprovante para concluir o pagamento.');
             startStatusPolling();
             return;
         }
@@ -414,7 +543,7 @@ $docType = strlen($cpfDigits) > 11 ? 'CNPJ' : 'CPF';
         startStatusPolling();
     }
 
-    // Inicializa SDK JS v2 oficial + Payment Brick respeitando os toggles do Superadmin
+    // Inicializa SDK JS v2 oficial + Payment Brick (sem boleto — apenas Pix, Cartão e Transferência MP)
     if (typeof MercadoPago === 'function' && CONFIG.publicKey) {
         const mp = new MercadoPago(CONFIG.publicKey, { locale: 'pt-BR' });
         const bricksBuilder = mp.bricks();
@@ -426,11 +555,8 @@ $docType = strlen($cpfDigits) > 11 ? 'CNPJ' : 'CPF';
         if (CONFIG.enablePix) {
             paymentMethods.bankTransfer = 'all';
         }
-        if (CONFIG.enableBankTransfer) {
-            paymentMethods.ticket = 'all';
-            if (CONFIG.preferenceId) {
-                paymentMethods.mercadoPago = 'all';
-            }
+        if (CONFIG.enableBankTransfer && CONFIG.preferenceId) {
+            paymentMethods.mercadoPago = 'all';
         }
 
         const initialization = {

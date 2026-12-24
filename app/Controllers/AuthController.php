@@ -364,7 +364,7 @@ class AuthController extends Controller {
                 }
                 $this->view('auth/sucesso', [
                     'titulo' => 'Orçamento Aprovado — Pagar Agora',
-                    'mensagem' => 'O orçamento #' . $budget['id'] . ' foi aprovado e sua cobrança #' . $mpId . ' já está pronta! Acesse o Portal do Cliente (com seu CPF/CNPJ) para pagar via Pix, Cartão de Crédito ou Boleto.',
+                    'mensagem' => 'O orçamento #' . $budget['id'] . ' foi aprovado e sua cobrança #' . $mpId . ' já está pronta! Acesse o Portal do Cliente (com seu CPF/CNPJ) para pagar via Pix ou Cartão de Crédito.',
                     'tipo' => 'sucesso'
                 ]);
                 return;

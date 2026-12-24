@@ -503,12 +503,22 @@ final class PagamentoService
     }
 
     /**
-     * Baixa manual administrativa (em transação PDO).
+     * Baixa manual administrativa (em transação PDO), com suporte a recebimento por outra plataforma.
      */
-    public function baixarManualmente(int $cobrancaId): bool
-    {
+    public function baixarManualmente(
+        int $cobrancaId,
+        string $plataforma = 'Outra Plataforma / Manual',
+        ?string $dataPagamento = null,
+        ?string $observacao = null,
+        ?int $baixadoPor = null
+    ): bool {
         $pdo = Database::connection();
         $pdo->beginTransaction();
+
+        $plataforma = trim($plataforma) !== '' ? mb_substr(trim($plataforma), 0, 80) : 'Outra Plataforma / Manual';
+        $dataDate = ($dataPagamento && preg_match('/^\d{4}-\d{2}-\d{2}$/', $dataPagamento)) ? $dataPagamento : date('Y-m-d');
+        $pagoEm = $dataDate . ' ' . date('H:i:s');
+        $observacao = $observacao !== null && trim($observacao) !== '' ? trim($observacao) : null;
 
         try {
             $stmt = $pdo->prepare('SELECT * FROM mp_pagamentos WHERE id = :id FOR UPDATE');
@@ -521,16 +531,39 @@ final class PagamentoService
                 return false;
             }
 
-            $up = $pdo->prepare("UPDATE mp_pagamentos SET status = 'pago', mp_status = COALESCE(mp_status, 'approved'), pago_em = NOW() WHERE id = :id");
+            $up = $pdo->prepare("
+                UPDATE mp_pagamentos
+                SET status = 'pago',
+                    mp_status = COALESCE(mp_status, 'approved'),
+                    mp_status_detail = COALESCE(mp_status_detail, 'manual_settlement'),
+                    payment_method_id = COALESCE(NULLIF(payment_method_id, ''), :pm),
+                    pago_em = :pago_em,
+                    baixa_plataforma = :plat,
+                    baixa_observacao = :obs,
+                    baixado_por = :bpor
+                WHERE id = :id
+            ");
+            $up->bindValue(':pm', mb_substr($plataforma, 0, 50));
+            $up->bindValue(':pago_em', $pagoEm);
+            $up->bindValue(':plat', $plataforma);
+            $up->bindValue(':obs', $observacao, $observacao !== null ? PDO::PARAM_STR : PDO::PARAM_NULL);
+            $up->bindValue(':bpor', $baixadoPor, $baixadoPor !== null ? PDO::PARAM_INT : PDO::PARAM_NULL);
             $up->bindValue(':id', $cobrancaId, PDO::PARAM_INT);
             $up->execute();
 
-            $this->efetuarBaixaRelacionada($pdo, $cobranca);
+            $this->efetuarBaixaRelacionada($pdo, $cobranca, [
+                'data_pagamento'    => $dataDate,
+                'forma_recebimento' => $plataforma,
+                'observacao_baixa'  => $observacao,
+                'baixado_por'       => $baixadoPor,
+            ]);
             $pdo->commit();
 
-            $this->notificarPagamentoConfirmado($cobranca, [
-                'Confirmação' => 'Baixa Manual Administrativa',
-            ]);
+            $this->notificarPagamentoConfirmado($cobranca, array_filter([
+                'Confirmação' => 'Baixa Manual (' . $plataforma . ')',
+                'Data Pgto'   => date('d/m/Y', strtotime($dataDate)),
+                'Observação'  => $observacao,
+            ]));
             return true;
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {
@@ -627,12 +660,51 @@ final class PagamentoService
         }
     }
 
-    private function efetuarBaixaRelacionada(PDO $pdo, array $cobranca): void
+    private function efetuarBaixaRelacionada(PDO $pdo, array $cobranca, array $meta = []): void
     {
+        $dataPgto = !empty($meta['data_pagamento']) ? (string)$meta['data_pagamento'] : date('Y-m-d');
+        $forma = !empty($meta['forma_recebimento']) ? (string)$meta['forma_recebimento'] : null;
+        $obs = $meta['observacao_baixa'] ?? null;
+        $baixadoPor = isset($meta['baixado_por']) ? (int)$meta['baixado_por'] : null;
+
         if (!empty($cobranca['financeiro_contabil_id'])) {
-            $updFin = $pdo->prepare("UPDATE financeiro_contabil SET status = 'pago', data_pagamento = CURDATE() WHERE id = :fid");
+            $updFin = $pdo->prepare("
+                UPDATE financeiro_contabil
+                SET status = 'pago',
+                    data_pagamento = :dp,
+                    forma_recebimento = COALESCE(:forma, forma_recebimento),
+                    observacao_baixa = COALESCE(:obs, observacao_baixa),
+                    baixado_por = COALESCE(:bpor, baixado_por)
+                WHERE id = :fid
+            ");
+            $updFin->bindValue(':dp', $dataPgto);
+            $updFin->bindValue(':forma', $forma, $forma !== null ? PDO::PARAM_STR : PDO::PARAM_NULL);
+            $updFin->bindValue(':obs', $obs, $obs !== null ? PDO::PARAM_STR : PDO::PARAM_NULL);
+            $updFin->bindValue(':bpor', $baixadoPor, $baixadoPor !== null ? PDO::PARAM_INT : PDO::PARAM_NULL);
             $updFin->bindValue(':fid', (int)$cobranca['financeiro_contabil_id'], PDO::PARAM_INT);
             $updFin->execute();
+        } else {
+            // Garante registro de receita paga no contábil mesmo se a cobrança foi criada sem vínculo prévio
+            $insFin = $pdo->prepare("
+                INSERT INTO financeiro_contabil (tipo, descricao, valor, data_vencimento, data_pagamento, status, cliente_fornecedor_id, ticket_id, forma_recebimento, observacao_baixa, baixado_por)
+                VALUES ('receita', :desc, :valor, :venc, :dp, 'pago', :cid, NULL, :forma, :obs, :bpor)
+            ");
+            $insFin->bindValue(':desc', mb_substr((string)($cobranca['descricao'] ?? 'Recebimento #' . (int)$cobranca['id']), 0, 255));
+            $insFin->bindValue(':valor', number_format((float)($cobranca['valor'] ?? 0), 2, '.', ''));
+            $insFin->bindValue(':venc', (string)($cobranca['vencimento'] ?? $dataPgto));
+            $insFin->bindValue(':dp', $dataPgto);
+            $insFin->bindValue(':cid', !empty($cobranca['cliente_id']) ? (int)$cobranca['cliente_id'] : null, !empty($cobranca['cliente_id']) ? PDO::PARAM_INT : PDO::PARAM_NULL);
+            $insFin->bindValue(':forma', $forma ?? 'Mercado Pago');
+            $insFin->bindValue(':obs', $obs, $obs !== null ? PDO::PARAM_STR : PDO::PARAM_NULL);
+            $insFin->bindValue(':bpor', $baixadoPor, $baixadoPor !== null ? PDO::PARAM_INT : PDO::PARAM_NULL);
+            $insFin->execute();
+            $newFinId = (int)$pdo->lastInsertId();
+            if ($newFinId > 0 && !empty($cobranca['id'])) {
+                $linkFin = $pdo->prepare('UPDATE mp_pagamentos SET financeiro_contabil_id = :fid WHERE id = :id');
+                $linkFin->bindValue(':fid', $newFinId, PDO::PARAM_INT);
+                $linkFin->bindValue(':id', (int)$cobranca['id'], PDO::PARAM_INT);
+                $linkFin->execute();
+            }
         }
 
         $origemTipo = (string)($cobranca['origem_tipo'] ?? '');
@@ -643,15 +715,17 @@ final class PagamentoService
             $updOs->bindValue(':oid', $origemId, PDO::PARAM_INT);
             $updOs->execute();
         } elseif ($origemTipo === 'venda' && $origemId > 0) {
-            $updVenda = $pdo->prepare("UPDATE vendas SET status = 'paga', pagar_depois = 0, pago_em = COALESCE(pago_em, NOW()) WHERE id = :oid");
+            $updVenda = $pdo->prepare("UPDATE vendas SET status = 'paga', pagar_depois = 0, pago_em = COALESCE(pago_em, :pe) WHERE id = :oid");
+            $updVenda->bindValue(':pe', $dataPgto . ' ' . date('H:i:s'));
             $updVenda->bindValue(':oid', $origemId, PDO::PARAM_INT);
             $updVenda->execute();
         } elseif ($origemTipo === 'orcamento' && $origemId > 0) {
-            $updBud = $pdo->prepare("UPDATE budgets SET pagar_depois = 0 WHERE id = :oid");
+            $updBud = $pdo->prepare("UPDATE budgets SET status = IF(status = 'pendente', 'aprovado', status), pago = 1, pago_em = COALESCE(pago_em, :pe), pagar_depois = 0 WHERE id = :oid");
+            $updBud->bindValue(':pe', $dataPgto . ' ' . date('H:i:s'));
             $updBud->bindValue(':oid', $origemId, PDO::PARAM_INT);
             $updBud->execute();
-        } elseif ($origemTipo === 'avulso' && $origemId > 0) {
-            $updAv = $pdo->prepare("UPDATE avulso_services SET status = 'concluido', pagar_depois = 0, updated_at = NOW() WHERE id = :oid");
+        } elseif (in_array($origemTipo, ['avulso', 'servico_avulso'], true) && $origemId > 0) {
+            $updAv = $pdo->prepare("UPDATE avulso_services SET status = 'concluido', pagar_depois = 0, aprovado_em = COALESCE(aprovado_em, NOW()), updated_at = NOW() WHERE id = :oid");
             $updAv->bindValue(':oid', $origemId, PDO::PARAM_INT);
             $updAv->execute();
         }

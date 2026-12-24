@@ -2,15 +2,32 @@
 
 <div class="flex flex-col md:flex-row md:items-center justify-between mb-6 gap-4">
     <h2 class="text-2xl font-bold text-gray-800">Gestão de Contratos e Notas Fiscais</h2>
-    <div class="flex gap-2">
+    <div class="flex flex-wrap gap-2">
+        <a href="<?= BASE_URL ?>/admin/contabil" class="bg-emerald-600 text-white px-4 py-2 rounded shadow hover:bg-emerald-700 transition-colors text-sm font-medium">
+            <i class="fas fa-hand-holding-usd mr-1"></i> Valores a Receber &amp; Baixa
+        </a>
         <a href="<?= BASE_URL ?>/admin/novoContrato" class="bg-indigo-600 text-white px-4 py-2 rounded shadow hover:bg-indigo-700 transition-colors text-sm font-medium">
             <i class="fas fa-file-signature mr-1"></i> Novo Contrato
         </a>
-        <a href="<?= BASE_URL ?>/admin/novaNota" class="bg-green-600 text-white px-4 py-2 rounded shadow hover:bg-green-700 transition-colors text-sm font-medium">
+        <a href="<?= BASE_URL ?>/admin/novaNota" class="bg-corpBlue-600 text-white px-4 py-2 rounded shadow hover:bg-corpBlue-700 transition-colors text-sm font-medium">
             <i class="fas fa-upload mr-1"></i> Enviar NF
         </a>
     </div>
 </div>
+
+<?php if (!empty($recebiveisResumo)): ?>
+<div class="mb-6 p-4 rounded-xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div class="text-sm text-amber-950">
+        <strong><i class="fas fa-coins text-amber-600 mr-1"></i> Central de Valores a Receber:</strong>
+        <strong><?= (int)($recebiveisResumo['qtd_pendente'] ?? 0) ?></strong> pendência(s) em aberto totalizando
+        <strong>R$ <?= number_format((float)($recebiveisResumo['total_pendente'] ?? 0), 2, ',', '.') ?></strong>
+        (contratos, orçamentos, vendas, serviços avulsos, OS e marketing).
+    </div>
+    <a href="<?= BASE_URL ?>/admin/contabil" class="px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold whitespace-nowrap shadow-sm">
+        Acessar Valores a Receber &amp; Dar Baixa &rarr;
+    </a>
+</div>
+<?php endif; ?>
 
 <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
     <!-- Lista de Contratos -->

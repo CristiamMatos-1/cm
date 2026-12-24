@@ -620,7 +620,7 @@ final class DocumentPrintService
             . ' &middot; Mão de Obra: R$ ' . number_format((float)($budget['valor_mao_obra'] ?? 0), 2, ',', '.')
             . ' &middot; VALOR TOTAL: R$ ' . number_format((float)($budget['valor_total'] ?? 0), 2, ',', '.') . '</div>';
 
-        $html .= '<p style="margin-top:12px;">A aprovação deste orçamento autoriza a DevSolutio a iniciar a execução dos serviços descritos, com pagamento via Pix, Cartão ou Boleto através do Portal do Cliente ou condição combinada entre as partes.</p>'
+        $html .= '<p style="margin-top:12px;">A aprovação deste orçamento autoriza a DevSolutio a iniciar a execução dos serviços descritos, com pagamento via Pix ou Cartão através do Portal do Cliente ou condição combinada entre as partes.</p>'
             . '<table class="signatures"><tr>'
             . '<td><div class="sig-line"></div><strong>DevSolutio</strong><br>Responsável Comercial / Técnico</td>'
             . '<td><div class="sig-line"></div><strong>' . Security::esc($budget['cliente_nome'] ?? 'Cliente') . '</strong><br>De Acordo (Contratante)</td>'

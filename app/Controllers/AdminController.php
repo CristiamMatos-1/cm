@@ -54,7 +54,7 @@ class AdminController extends Controller {
             ];
 
             $routesByPermission = [
-                'acesso_financeiro' => ['contabil', 'novolancamentocontabil', 'alterarstatuslancamento'],
+                'acesso_financeiro' => ['contabil', 'novolancamentocontabil', 'alterarstatuslancamento', 'darbaixarecebivel'],
                 'criar_orcamento' => [
                     'orcamentos', 'novoorcamento', 'salvarorcamento', 'editarorcamento', 'salvaredicaoorcamento',
                     'aprovarorcamento', 'rejeitarorcamento', 'reativarorcamento',
@@ -1401,11 +1401,14 @@ class AdminController extends Controller {
 
     public function financeiro() {
         $financeiroModel = new FinanceiroModel();
+        $recService = new \app\Services\ReceivablesService();
+        $recData = $recService->listarRecebiveis(['status' => 'pendente']);
         
         $this->view('admin/financeiro_list', [
             'title' => 'Gestão de Contratos e Notas',
             'contratos' => $financeiroModel->getAllContratos(),
-            'notas' => $financeiroModel->getAllNotas()
+            'notas' => $financeiroModel->getAllNotas(),
+            'recebiveisResumo' => $recData['resumo'] ?? [],
         ]);
     }
 
@@ -1646,13 +1649,66 @@ class AdminController extends Controller {
 
     public function contabil() {
         $contabilModel = new ContabilModel();
-        
+        $userModel = new UserModel();
+        $recService = new \app\Services\ReceivablesService();
+
+        $filtros = [
+            'status'     => isset($_GET['status']) ? Security::sanitizeInput($_GET['status']) : 'pendente',
+            'origem'     => isset($_GET['origem']) ? Security::sanitizeInput($_GET['origem']) : '',
+            'cliente_id' => !empty($_GET['cliente_id']) ? (int)$_GET['cliente_id'] : null,
+            'busca'      => isset($_GET['busca']) ? trim((string)$_GET['busca']) : '',
+        ];
+        $recebiveisData = $recService->listarRecebiveis($filtros);
+
         $this->view('admin/contabil_list', [
-            'title' => 'Visão Contábil',
-            'balanco' => $contabilModel->getBalançoGeral(),
-            'lancamentos' => $contabilModel->getAllLancamentos(),
-            'csrf_token' => Security::generateCsrfToken()
+            'title'            => 'Gestão Financeira — Valores a Receber e Balanço',
+            'balanco'          => $contabilModel->getBalançoGeral(),
+            'lancamentos'      => $contabilModel->getAllLancamentos(),
+            'recebiveis'       => $recebiveisData['itens'],
+            'recebiveisResumo' => $recebiveisData['resumo'],
+            'filtros'          => $filtros,
+            'clientes'         => $userModel->getAllClients(),
+            'plataformasBaixa' => \app\Services\ReceivablesService::PLATAFORMAS_BAIXA,
+            'csrf_token'       => Security::generateCsrfToken()
         ]);
+    }
+
+    public function darBaixaRecebivel() {
+        $this->requirePost();
+
+        $entidade = trim((string)($_POST['entidade'] ?? ''));
+        $entidadeId = (int)($_POST['entidade_id'] ?? 0);
+        $plataforma = Security::sanitizeInput($_POST['plataforma'] ?? 'Outra Plataforma');
+        $plataformaOutro = Security::sanitizeInput($_POST['plataforma_outro'] ?? '');
+        if ($plataforma === 'Outra Plataforma' && $plataformaOutro !== '') {
+            $plataforma = $plataformaOutro;
+        }
+        $dataPagamento = trim((string)($_POST['data_pagamento'] ?? date('Y-m-d')));
+        $observacao = Security::sanitizeInput($_POST['observacao'] ?? '');
+        $competencia = trim((string)($_POST['competencia'] ?? date('Y-m')));
+
+        $redirectTo = '/admin/contabil';
+        $returnTo = trim((string)($_POST['return_to'] ?? ''));
+        if (in_array($returnTo, ['/admin/contabil', '/admin/financeiro', '/m/pagamentos'], true)) {
+            $redirectTo = $returnTo;
+        }
+
+        try {
+            $recService = new \app\Services\ReceivablesService();
+            $res = $recService->darBaixaManual($entidade, $entidadeId, [
+                'plataforma'     => $plataforma,
+                'data_pagamento' => $dataPagamento,
+                'observacao'     => $observacao,
+                'competencia'    => $competencia,
+                'baixado_por'    => (int)($_SESSION['user_id'] ?? 0),
+            ]);
+            $this->flash('success', $res['mensagem'] ?? 'Baixa registrada com sucesso.');
+        } catch (\Throwable $e) {
+            error_log('[AdminController::darBaixaRecebivel] ' . $e->getMessage());
+            $this->flash('error', 'Não foi possível dar baixa: ' . $e->getMessage());
+        }
+
+        $this->redirect($redirectTo);
     }
 
     public function novoLancamentoContabil() {

@@ -242,7 +242,7 @@ class NotificacaoRepository
                 'chave'    => 'contrato_vencimento',
                 'titulo'   => 'Lembrete de Vencimento de Mensalidade de Contrato',
                 'assunto'  => 'DevSolutio — Lembrete de Mensalidade do Contrato ({{vencimento}})',
-                'corpo'    => 'Olá, {{nome_cliente}}! Passando para lembrar que a mensalidade do seu contrato DevSolutio ({{descricao}}) no valor de R$ {{valor}} vence em {{vencimento}}. Você pode pagar rapidamente via Pix, Cartão ou Boleto pelo link: {{link_pagamento}}. Qualquer dúvida, conte com a nossa equipe!',
+                'corpo'    => 'Olá, {{nome_cliente}}! Passando para lembrar que a mensalidade do seu contrato DevSolutio ({{descricao}}) no valor de R$ {{valor}} vence em {{vencimento}}. Você pode pagar rapidamente via Pix ou Cartão pelo link: {{link_pagamento}}. Qualquer dúvida, conte com a nossa equipe!',
                 'cooldown' => 24,
             ],
         ];

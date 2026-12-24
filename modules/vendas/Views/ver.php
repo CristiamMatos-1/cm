@@ -36,7 +36,7 @@ $isPaid = in_array($venda['status'] ?? '', ['paga', 'entregue'], true);
     <div class="bg-gradient-to-r from-emerald-50 to-blue-50 border border-emerald-200 rounded-xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
             <h3 class="text-base font-bold text-emerald-950"><i class="fas fa-credit-card mr-1"></i> Aprovação e Pagamento Online</h3>
-            <p class="text-xs text-emerald-800 mt-1">Aprove este pedido escolhendo <strong>Pix, Cartão ou Boleto</strong> (Mercado Pago) ou marque <strong>Pagar Depois</strong> para manter a pendência em aberto.</p>
+            <p class="text-xs text-emerald-800 mt-1">Aprove este pedido escolhendo <strong>Pix ou Cartão</strong> (Mercado Pago) ou marque <strong>Pagar Depois</strong> para manter a pendência em aberto.</p>
         </div>
         <div class="flex flex-wrap gap-2 shrink-0">
             <?php if (!empty($venda['mp_pagamento_id'])): ?>
@@ -118,7 +118,7 @@ $isPaid = in_array($venda['status'] ?? '', ['paga', 'entregue'], true);
             <div class="space-y-2 text-sm">
                 <label class="flex items-center gap-3 p-3 rounded-xl border border-gray-200 hover:border-emerald-400 cursor-pointer">
                     <input type="radio" name="forma_pagamento" value="pix" checked>
-                    <div><strong class="block text-gray-800">Pix / Cartão / Boleto (Pagar Agora)</strong><span class="text-xs text-gray-500">Abre imediatamente o Checkout Transparente Mercado Pago.</span></div>
+                    <div><strong class="block text-gray-800">Pix / Cartão (Pagar Agora)</strong><span class="text-xs text-gray-500">Abre imediatamente o Checkout Transparente Mercado Pago.</span></div>
                 </label>
                 <label class="flex items-center gap-3 p-3 rounded-xl border border-gray-200 hover:border-amber-400 cursor-pointer">
                     <input type="radio" name="forma_pagamento" value="pagar_depois">

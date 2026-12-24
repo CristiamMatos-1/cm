@@ -171,7 +171,7 @@ INSERT IGNORE INTO `mensagens_automaticas_config` (`chave`, `titulo`, `assunto_e
     'contrato_vencimento',
     'Lembrete Mensal de Vencimento de Contrato',
     'DevSolutio — Lembrete de Mensalidade do Contrato ({{vencimento}})',
-    'Olá, {{nome_cliente}}! Passando para lembrar que a mensalidade do seu contrato DevSolutio ({{descricao}}) no valor de R$ {{valor}} vence em {{vencimento}}. Você pode pagar rapidamente via Pix, Cartão ou Boleto pelo link: {{link_pagamento}}. Qualquer dúvida, conte com a nossa equipe!',
+    'Olá, {{nome_cliente}}! Passando para lembrar que a mensalidade do seu contrato DevSolutio ({{descricao}}) no valor de R$ {{valor}} vence em {{vencimento}}. Você pode pagar rapidamente via Pix ou Cartão pelo link: {{link_pagamento}}. Qualquer dúvida, conte com a nossa equipe!',
     1,
     24
 );
@@ -202,3 +202,18 @@ CREATE TABLE IF NOT EXISTS `ticket_historico` (
 
 -- Permite assuntos ITSM livres além dos tipos de serviço legados
 ALTER TABLE `tickets` MODIFY COLUMN `tipo_servico` VARCHAR(150) NOT NULL;
+
+-- 12. v5.2 — Gestão Financeira Unificada: Baixa Manual por Outra Plataforma (100% aditivo)
+ALTER TABLE `budgets`
+    ADD COLUMN IF NOT EXISTS `pago` TINYINT(1) NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS `pago_em` DATETIME NULL;
+
+ALTER TABLE `mp_pagamentos`
+    ADD COLUMN IF NOT EXISTS `baixa_plataforma` VARCHAR(80) NULL,
+    ADD COLUMN IF NOT EXISTS `baixa_observacao` TEXT NULL,
+    ADD COLUMN IF NOT EXISTS `baixado_por` INT NULL;
+
+ALTER TABLE `financeiro_contabil`
+    ADD COLUMN IF NOT EXISTS `forma_recebimento` VARCHAR(80) NULL,
+    ADD COLUMN IF NOT EXISTS `observacao_baixa` TEXT NULL,
+    ADD COLUMN IF NOT EXISTS `baixado_por` INT NULL;

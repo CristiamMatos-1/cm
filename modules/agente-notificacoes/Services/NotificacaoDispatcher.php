@@ -127,7 +127,7 @@ class NotificacaoDispatcher
 
         $cooldown = max(1, (int)($tpl['cooldown_horas'] ?? $this->cooldownHours));
         $assuntoBase = (string)($tpl['assunto_email'] ?? 'DevSolutio — Lembrete de Mensalidade do Contrato ({{vencimento}})');
-        $corpoBase = (string)($tpl['template_mensagem'] ?? "Olá, {{nome_cliente}}! Passando para lembrar que a mensalidade do seu contrato DevSolutio ({{descricao}}) no valor de R$ {{valor}} vence em {{vencimento}}. Você pode pagar rapidamente via Pix, Cartão ou Boleto pelo link: {{link_pagamento}}. Qualquer dúvida, conte com a nossa equipe!");
+        $corpoBase = (string)($tpl['template_mensagem'] ?? "Olá, {{nome_cliente}}! Passando para lembrar que a mensalidade do seu contrato DevSolutio ({{descricao}}) no valor de R$ {{valor}} vence em {{vencimento}}. Você pode pagar rapidamente via Pix ou Cartão pelo link: {{link_pagamento}}. Qualquer dúvida, conte com a nossa equipe!");
 
         $pagService = new \Modules\Pagamentos\Services\PagamentoService();
         $competencia = date('Y-m');
@@ -161,7 +161,7 @@ class NotificacaoDispatcher
                 $subject = self::renderTemplate($assuntoBase, $vars);
                 $text = self::renderTemplate($corpoBase, $vars);
                 $html = '<p>' . nl2br(Security::esc($text)) . '</p>'
-                    . '<p style="margin:20px 0;"><a href="' . Security::esc($linkPag) . '" style="display:inline-block;padding:12px 22px;background:#059669;color:#fff;text-decoration:none;border-radius:6px;font-weight:bold;">Pagar Mensalidade Agora (Pix / Cartão / Boleto)</a></p>';
+                    . '<p style="margin:20px 0;"><a href="' . Security::esc($linkPag) . '" style="display:inline-block;padding:12px 22px;background:#059669;color:#fff;text-decoration:none;border-radius:6px;font-weight:bold;">Pagar Mensalidade Agora (Pix / Cartão)</a></p>';
 
                 $this->dispatchMultiChannel(
                     $summary,

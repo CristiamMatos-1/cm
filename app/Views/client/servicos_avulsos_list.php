@@ -5,7 +5,7 @@ require_once APP_PATH . '/Views/layout/header.php';
 
 <div class="mb-6">
     <h2 class="text-2xl font-bold text-gray-800"><i class="fas fa-tools text-corpBlue-600 mr-2"></i> Serviços Avulsos</h2>
-    <p class="text-sm text-gray-500">Visualize, imprima ou aprove e pague seus serviços avulsos (via Pix, Cartão, Boleto ou Pagar Depois).</p>
+    <p class="text-sm text-gray-500">Visualize, imprima ou aprove e pague seus serviços avulsos (via Pix, Cartão ou Pagar Depois).</p>
 </div>
 
 <?php if (empty($servicos)): ?>
@@ -72,7 +72,7 @@ require_once APP_PATH . '/Views/layout/header.php';
         <form id="form-aprovar-avulso" method="POST" class="space-y-3">
             <input type="hidden" name="csrf_token" value="<?= Security::esc($csrf_token ?? '') ?>">
             <button type="submit" name="modo_pagamento" value="agora" class="w-full flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 px-4 rounded-xl text-sm shadow">
-                <i class="fas fa-qrcode"></i> Aprovar e Pagar Agora (Pix, Cartão ou Boleto)
+                <i class="fas fa-qrcode"></i> Aprovar e Pagar Agora (Pix ou Cartão)
             </button>
             <button type="submit" name="modo_pagamento" value="depois" class="w-full flex items-center justify-center gap-2 bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 font-semibold py-2.5 px-4 rounded-xl text-sm">
                 <i class="fas fa-clock"></i> Aprovar e Pagar Depois (manter em aberto)
