@@ -56,8 +56,10 @@ final class PagamentosController extends ModuleController
         $recebiveisResumo = [];
         $cobrancas = [];
 
+        $recService = new \app\Services\ReceivablesService();
+        $recService->garantirMensalidadesProximas(false);
+
         if ($isCliente) {
-            $recService = new \app\Services\ReceivablesService();
             $recData = $recService->listarRecebiveis([
                 'cliente_id'               => (int)AuthMiddleware::ownerClientId(),
                 'status'                   => 'todos',
@@ -214,6 +216,11 @@ final class PagamentosController extends ModuleController
 
         AuthMiddleware::assertClientOwnership((int)$cobranca['cliente_id']);
 
+        // Sincroniza encargos automáticos (multa + juros diários legais) ou isenção de negociação do Admin
+        $sync = $this->service->sincronizarEncargosCobranca($cobranca);
+        $cobranca = $sync['cobranca'];
+        $calculoJuros = $sync['calculo'];
+
         $publicConfig = $this->configRepo->getPublicCheckoutConfig();
         $preferenceId = null;
 
@@ -239,6 +246,7 @@ final class PagamentosController extends ModuleController
         $this->renderModuleView('pagar', [
             'title'            => 'Pagamento #' . (int)$cobranca['id'] . ' — Mercado Pago',
             'cobranca'         => $cobranca,
+            'calculoJuros'     => $calculoJuros,
             'detalheCompleto'  => $detalheCompleto,
             'publicConfig'     => $publicConfig,
             'preferenceId'     => $preferenceId,
@@ -333,6 +341,36 @@ final class PagamentosController extends ModuleController
             $this->flash('success', 'Status sincronizado com a API do Mercado Pago: ' . strtoupper((string)$res['status']) . ' (' . (string)($res['mp_status'] ?? '-') . ').');
         } catch (Throwable $e) {
             $this->flash('error', 'Falha ao sincronizar pagamento: ' . $e->getMessage());
+        }
+        $this->redirect('/m/pagamentos/pagar/' . (int)$id);
+    }
+
+    /**
+     * Retira ou restaura juros/multa em caso de negociação — EXCLUSIVO ADMINISTRADOR / SUPERADMINISTRADOR.
+     */
+    public function alternarJuros(string $id): void
+    {
+        AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN]);
+        $this->requirePost();
+
+        $acao = trim((string)($_POST['acao'] ?? 'retirar'));
+        $isentar = $acao !== 'restaurar';
+        $motivo = Security::sanitizeInput($_POST['motivo'] ?? '');
+
+        try {
+            $sync = $this->service->alterarIsencaoJuros(
+                (int)$id,
+                $isentar,
+                (int)AuthMiddleware::userId(),
+                $motivo
+            );
+            $valorFmt = 'R$ ' . number_format((float)$sync['calculo']['valor_atualizado'], 2, ',', '.');
+            $this->flash('success', $isentar
+                ? 'Juros e multa retirados para negociação! Valor atualizado para pagamento: ' . $valorFmt . '.'
+                : 'Cálculo automático de juros restaurado! Valor atualizado: ' . $valorFmt . '.'
+            );
+        } catch (Throwable $e) {
+            $this->flash('error', 'Erro ao atualizar juros da cobrança: ' . $e->getMessage());
         }
         $this->redirect('/m/pagamentos/pagar/' . (int)$id);
     }

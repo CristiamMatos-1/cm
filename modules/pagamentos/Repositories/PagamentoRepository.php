@@ -92,10 +92,10 @@ final class PagamentoRepository
         $stmt = $this->db->prepare("
             INSERT INTO mp_pagamentos (
                 external_reference, idempotency_key, cliente_id, origem_tipo, origem_id, competencia,
-                descricao, valor, vencimento, gateway, ambiente, status, financeiro_contabil_id
+                descricao, valor, valor_original, vencimento, gateway, ambiente, status, financeiro_contabil_id
             ) VALUES (
                 :external_reference, :idempotency_key, :cliente_id, :origem_tipo, :origem_id, :competencia,
-                :descricao, :valor, :vencimento, :gateway, :ambiente, :status, :financeiro_contabil_id
+                :descricao, :valor, :valor_original, :vencimento, :gateway, :ambiente, :status, :financeiro_contabil_id
             )
         ");
         $stmt->bindValue(':external_reference', $data['external_reference']);
@@ -106,6 +106,7 @@ final class PagamentoRepository
         $stmt->bindValue(':competencia', $data['competencia'] ?? null);
         $stmt->bindValue(':descricao', $data['descricao']);
         $stmt->bindValue(':valor', $data['valor']);
+        $stmt->bindValue(':valor_original', $data['valor_original'] ?? $data['valor']);
         $stmt->bindValue(':vencimento', $data['vencimento']);
         $stmt->bindValue(':gateway', $data['gateway'] ?? 'mercadopago');
         $stmt->bindValue(':ambiente', ($data['ambiente'] ?? 'sandbox') === 'production' ? 'production' : 'sandbox');

@@ -217,3 +217,38 @@ ALTER TABLE `financeiro_contabil`
     ADD COLUMN IF NOT EXISTS `forma_recebimento` VARCHAR(80) NULL,
     ADD COLUMN IF NOT EXISTS `observacao_baixa` TEXT NULL,
     ADD COLUMN IF NOT EXISTS `baixado_por` INT NULL;
+
+-- 13. v5.3 — Mensalidades com 10 dias de antecedência + Juros/Multa legais por atraso + Retirada de juros (Admin)
+CREATE TABLE IF NOT EXISTS `financeiro_config` (
+    `id` TINYINT UNSIGNED NOT NULL PRIMARY KEY DEFAULT 1,
+    `dias_antecedencia_contrato` TINYINT UNSIGNED NOT NULL DEFAULT 10,
+    `multa_atraso_percentual` DECIMAL(5, 2) NOT NULL DEFAULT 2.00,
+    `juros_mora_mensal_percentual` DECIMAL(5, 2) NOT NULL DEFAULT 1.00,
+    `juros_mora_diario_percentual` DECIMAL(6, 4) NOT NULL DEFAULT 0.0333,
+    `aplicar_juros_automatico` TINYINT(1) NOT NULL DEFAULT 1,
+    `updated_by` INT NULL,
+    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT IGNORE INTO `financeiro_config` (`id`, `dias_antecedencia_contrato`, `multa_atraso_percentual`, `juros_mora_mensal_percentual`, `juros_mora_diario_percentual`, `aplicar_juros_automatico`)
+VALUES (1, 10, 2.00, 1.00, 0.0333, 1);
+
+ALTER TABLE `mp_pagamentos`
+    ADD COLUMN IF NOT EXISTS `valor_original` DECIMAL(10, 2) NULL,
+    ADD COLUMN IF NOT EXISTS `valor_multa` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+    ADD COLUMN IF NOT EXISTS `valor_juros` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+    ADD COLUMN IF NOT EXISTS `dias_atraso` INT UNSIGNED NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS `juros_isentos` TINYINT(1) NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS `juros_isentos_por` INT NULL,
+    ADD COLUMN IF NOT EXISTS `juros_isentos_em` DATETIME NULL,
+    ADD COLUMN IF NOT EXISTS `juros_isentos_motivo` VARCHAR(255) NULL;
+
+UPDATE `mp_pagamentos` SET `valor_original` = `valor` WHERE `valor_original` IS NULL;
+
+ALTER TABLE `financeiro_contabil`
+    ADD COLUMN IF NOT EXISTS `juros_isentos` TINYINT(1) NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS `juros_isentos_por` INT NULL,
+    ADD COLUMN IF NOT EXISTS `juros_isentos_em` DATETIME NULL,
+    ADD COLUMN IF NOT EXISTS `juros_isentos_motivo` VARCHAR(255) NULL,
+    ADD COLUMN IF NOT EXISTS `valor_juros_cobrado` DECIMAL(10, 2) NOT NULL DEFAULT 0.00;

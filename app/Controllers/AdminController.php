@@ -1651,6 +1651,10 @@ class AdminController extends Controller {
         $contabilModel = new ContabilModel();
         $userModel = new UserModel();
         $recService = new \app\Services\ReceivablesService();
+        $lateFeeService = new \app\Services\LateFeeService();
+
+        // Garante automaticamente mensalidades de contratos que vencem nos próximos 10 dias (+ lembrete)
+        $recService->garantirMensalidadesProximas(false);
 
         $filtros = [
             'status'     => isset($_GET['status']) ? Security::sanitizeInput($_GET['status']) : 'pendente',
@@ -1661,7 +1665,7 @@ class AdminController extends Controller {
         $recebiveisData = $recService->listarRecebiveis($filtros);
 
         $this->view('admin/contabil_list', [
-            'title'            => 'Gestão Financeira — Valores a Receber e Balanço',
+            'title'            => 'Gestão Financeira — Valores a Receber, Juros e Balanço',
             'balanco'          => $contabilModel->getBalançoGeral(),
             'lancamentos'      => $contabilModel->getAllLancamentos(),
             'recebiveis'       => $recebiveisData['itens'],
@@ -1669,8 +1673,101 @@ class AdminController extends Controller {
             'filtros'          => $filtros,
             'clientes'         => $userModel->getAllClients(),
             'plataformasBaixa' => \app\Services\ReceivablesService::PLATAFORMAS_BAIXA,
+            'lateFeeConfig'    => $lateFeeService->getConfig(),
+            'isAdmin'          => \Config\AuthMiddleware::isAdmin(),
             'csrf_token'       => Security::generateCsrfToken()
         ]);
+    }
+
+    /**
+     * Salva regras de antecedência de mensalidades (10 dias) e juros/multa legais por atraso — EXCLUSIVO ADMIN.
+     */
+    public function salvarConfigFinanceira() {
+        $this->requirePost();
+        if (!\Config\AuthMiddleware::isAdmin()) {
+            $this->flash('error', 'Apenas administradores podem alterar as regras de juros e cobrança.');
+            $this->redirect('/admin/contabil');
+            return;
+        }
+
+        try {
+            $lateFeeService = new \app\Services\LateFeeService();
+            $saved = $lateFeeService->saveConfig($_POST, (int)($_SESSION['user_id'] ?? 0));
+            $this->flash('success', sprintf(
+                'Regras financeiras salvas: mensalidades com %d dia(s) de antecedência, multa de %s%% e juros de %s%%/mês (%s%%/dia).',
+                (int)$saved['dias_antecedencia_contrato'],
+                number_format((float)$saved['multa_atraso_percentual'], 2, ',', '.'),
+                number_format((float)$saved['juros_mora_mensal_percentual'], 2, ',', '.'),
+                number_format((float)$saved['juros_mora_diario_percentual'], 4, ',', '.')
+            ));
+        } catch (\Throwable $e) {
+            error_log('[AdminController::salvarConfigFinanceira] ' . $e->getMessage());
+            $this->flash('error', 'Erro ao salvar regras financeiras: ' . $e->getMessage());
+        }
+
+        $this->redirect('/admin/contabil');
+    }
+
+    /**
+     * Gera imediatamente as mensalidades de contratos dentro da janela de antecedência (padrão 10 dias) e envia lembretes.
+     */
+    public function gerarMensalidadesContratos() {
+        $this->requirePost();
+        if (!\Config\AuthMiddleware::isAdmin()) {
+            $this->flash('error', 'Apenas administradores podem executar esta rotina.');
+            $this->redirect('/admin/contabil');
+            return;
+        }
+
+        try {
+            $recService = new \app\Services\ReceivablesService();
+            $res = $recService->garantirMensalidadesProximas(true);
+            $criadas = (int)($res['created_charges'] ?? 0);
+            $enviadas = (int)($res['sent'] ?? 0);
+            $this->flash('success', "Rotina de mensalidades executada: {$criadas} cobrança(s) gerada(s) e {$enviadas} lembrete(s) enviado(s) ao cliente.");
+        } catch (\Throwable $e) {
+            error_log('[AdminController::gerarMensalidadesContratos] ' . $e->getMessage());
+            $this->flash('error', 'Erro ao gerar mensalidades: ' . $e->getMessage());
+        }
+
+        $this->redirect('/admin/contabil');
+    }
+
+    /**
+     * Retira ou restaura juros/multa de um recebível em atraso para negociação — EXCLUSIVO ADMINISTRADOR.
+     */
+    public function alternarIsencaoJuros() {
+        $this->requirePost();
+        if (!\Config\AuthMiddleware::isAdmin()) {
+            $this->flash('error', 'Somente administradores podem retirar ou restaurar juros em negociação.');
+            $this->redirect('/admin/contabil');
+            return;
+        }
+
+        $entidade = trim((string)($_POST['entidade'] ?? ''));
+        $entidadeId = (int)($_POST['entidade_id'] ?? 0);
+        $acao = trim((string)($_POST['acao'] ?? 'retirar'));
+        $isentar = $acao !== 'restaurar';
+        $motivo = Security::sanitizeInput($_POST['motivo'] ?? '');
+        $competencia = trim((string)($_POST['competencia'] ?? date('Y-m')));
+
+        try {
+            $recService = new \app\Services\ReceivablesService();
+            $res = $recService->alternarIsencaoJuros(
+                $entidade,
+                $entidadeId,
+                $isentar,
+                (int)($_SESSION['user_id'] ?? 0),
+                $motivo,
+                $competencia
+            );
+            $this->flash('success', $res['mensagem'] ?? 'Juros atualizados com sucesso.');
+        } catch (\Throwable $e) {
+            error_log('[AdminController::alternarIsencaoJuros] ' . $e->getMessage());
+            $this->flash('error', 'Não foi possível atualizar os juros: ' . $e->getMessage());
+        }
+
+        $this->redirect('/admin/contabil');
     }
 
     public function darBaixaRecebivel() {

@@ -53,6 +53,21 @@ $docType = strlen($cpfDigits) > 11 ? 'CNPJ' : 'CPF';
             <div class="text-left sm:text-right shrink-0">
                 <p class="text-xs uppercase text-blue-200">Total a Pagar</p>
                 <p class="text-3xl font-extrabold">R$ <?= number_format((float)$cobranca['valor'], 2, ',', '.') ?></p>
+                <?php
+                $cj = $calculoJuros ?? [];
+                if (!$isPaid && !$isCancelled && !empty($cj['dias_atraso'])):
+                    if (!empty($cobranca['juros_isentos'])): ?>
+                        <span class="inline-block mt-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-100 border border-emerald-300/30">
+                            <i class="fas fa-handshake mr-1"></i> Negociação — Juros retirados
+                        </span>
+                    <?php elseif ((float)($cj['total_encargos'] ?? 0) > 0): ?>
+                        <div class="text-[11px] text-amber-200 mt-1 space-y-0.5">
+                            <div>Original: R$ <?= number_format((float)$cj['valor_original'], 2, ',', '.') ?></div>
+                            <div>+ Multa (<?= number_format((float)$cj['multa_percentual'], 2, ',', '.') ?>%): R$ <?= number_format((float)$cj['valor_multa'], 2, ',', '.') ?></div>
+                            <div>+ Juros (<?= (int)$cj['dias_atraso'] ?>d): R$ <?= number_format((float)$cj['valor_juros'], 2, ',', '.') ?></div>
+                        </div>
+                    <?php endif;
+                endif; ?>
             </div>
         </div>
 
@@ -178,6 +193,22 @@ $docType = strlen($cpfDigits) > 11 ? 'CNPJ' : 'CPF';
                 <!-- Controles administrativos -->
                 <?php if (!empty($isStaff)): ?>
                 <div class="mt-6 pt-5 border-t border-gray-100 flex flex-wrap justify-end gap-2">
+                    <?php if (!empty($isAdmin) && !empty($calculoJuros['dias_atraso'])): ?>
+                        <?php if (empty($cobranca['juros_isentos'])): ?>
+                            <button type="button" onclick="document.getElementById('modal-isentar-juros-ck').classList.remove('hidden')"
+                                    class="px-4 py-2 rounded-lg bg-amber-100 text-amber-900 hover:bg-amber-200 text-xs font-bold">
+                                <i class="fas fa-handshake mr-1"></i> Retirar Juros (Negociação — Admin)
+                            </button>
+                        <?php else: ?>
+                            <form action="<?= BASE_URL ?>/m/pagamentos/alternarJuros/<?= (int)$cobranca['id'] ?>" method="POST" class="inline">
+                                <input type="hidden" name="csrf_token" value="<?= Security::esc($csrf_token ?? '') ?>">
+                                <input type="hidden" name="acao" value="restaurar">
+                                <button type="submit" class="px-4 py-2 rounded-lg bg-gray-100 text-gray-800 hover:bg-gray-200 text-xs font-semibold">
+                                    <i class="fas fa-undo mr-1"></i> Restaurar Juros Automáticos
+                                </button>
+                            </form>
+                        <?php endif; ?>
+                    <?php endif; ?>
                     <?php if (!empty($cobranca['mp_payment_id'])): ?>
                     <form action="<?= BASE_URL ?>/m/pagamentos/sincronizar/<?= (int)$cobranca['id'] ?>" method="POST">
                         <input type="hidden" name="csrf_token" value="<?= Security::esc($csrf_token ?? '') ?>">
@@ -196,6 +227,35 @@ $docType = strlen($cpfDigits) > 11 ? 'CNPJ' : 'CPF';
         </div>
     </div>
 </div>
+
+<?php if (!empty($isAdmin) && !$isPaid && !$isCancelled): ?>
+<!-- Modal Retirar Juros (Exclusivo Administrador) -->
+<div id="modal-isentar-juros-ck" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden">
+        <div class="bg-amber-600 text-white px-5 py-4 flex items-center justify-between">
+            <h3 class="text-base font-bold"><i class="fas fa-handshake mr-2"></i> Retirar Juros — Negociação (Admin)</h3>
+            <button type="button" onclick="document.getElementById('modal-isentar-juros-ck').classList.add('hidden')" class="text-white/80 hover:text-white text-xl leading-none">&times;</button>
+        </div>
+        <form action="<?= BASE_URL ?>/m/pagamentos/alternarJuros/<?= (int)$cobranca['id'] ?>" method="POST" class="p-5 space-y-4">
+            <input type="hidden" name="csrf_token" value="<?= Security::esc($csrf_token ?? '') ?>">
+            <input type="hidden" name="acao" value="retirar">
+            <p class="text-xs text-gray-600">
+                Ao retirar os juros e a multa moratória, esta cobrança voltará ao valor principal original
+                (<strong>R$ <?= number_format((float)($calculoJuros['valor_original'] ?? $cobranca['valor']), 2, ',', '.') ?></strong>) para pagamento pelo cliente.
+            </p>
+            <div>
+                <label class="block text-xs font-bold text-gray-700 uppercase mb-1">Motivo da Negociação *</label>
+                <input type="text" name="motivo" required placeholder="Ex: Acordo comercial para quitação à vista"
+                       class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm">
+            </div>
+            <div class="flex justify-end gap-2 pt-2 border-t">
+                <button type="button" onclick="document.getElementById('modal-isentar-juros-ck').classList.add('hidden')" class="px-4 py-2 rounded-lg border border-gray-300 text-xs font-semibold">Cancelar</button>
+                <button type="submit" class="px-5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow">Confirmar Retirada de Juros</button>
+            </div>
+        </form>
+    </div>
+</div>
+<?php endif; ?>
 
 <!-- Modal Maiores Detalhes (para cliente visualizar por completo o que está sendo pago) -->
 <?php if (!empty($detalheCompleto)): ?>

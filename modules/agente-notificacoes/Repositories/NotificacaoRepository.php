@@ -153,7 +153,7 @@ class NotificacaoRepository
             $this->db->exec("UPDATE mp_pagamentos SET status = 'vencido' WHERE status = 'pendente' AND vencimento < CURDATE()");
 
             $stmt = $this->db->prepare("
-                SELECT p.id, p.external_reference, p.descricao, p.valor, p.vencimento, p.status, p.cliente_id,
+                SELECT p.id, p.external_reference, p.descricao, p.valor, p.valor_original, p.juros_isentos, p.vencimento, p.status, p.cliente_id,
                        (p.vencimento < CURDATE()) AS em_atraso,
                        u.nome AS cliente_nome, u.email AS cliente_email, u.telefone AS cliente_telefone
                 FROM mp_pagamentos p
@@ -296,7 +296,7 @@ class NotificacaoRepository
                 JOIN users u ON u.id = c.cliente_id
                 WHERE c.status = 'ativo'
                   AND c.auto_cobrar = 1
-                  AND c.data_validade >= CURDATE()
+                  AND (c.data_validade IS NULL OR c.data_validade >= CURDATE())
                   AND u.ativo = 1
                   AND u.deleted_at IS NULL
                 ORDER BY c.id ASC

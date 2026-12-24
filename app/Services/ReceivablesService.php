@@ -104,30 +104,40 @@ final class ReceivablesService
                 [$grupo, $origemLabel, $adminUrl] = $this->mapOrigemMp($oTipo, $oId, $mpId);
                 $tituloCurto = $this->buildTituloCurtoMp($oTipo, $oId, $mpId, $comp);
 
+                $valorBase = isset($r['valor_original']) && $r['valor_original'] !== null
+                    ? (float)$r['valor_original']
+                    : (float)$r['valor'];
+
                 $itens[] = [
-                    'uid'              => 'mp_pagamento:' . $mpId,
-                    'entidade'         => 'mp_pagamento',
-                    'entidade_id'      => $mpId,
-                    'origem_grupo'     => $grupo,
-                    'origem_label'     => $origemLabel,
-                    'titulo_curto'     => $tituloCurto,
-                    'descricao'        => (string)($r['descricao'] ?? $tituloCurto),
-                    'cliente_id'       => (int)$r['cliente_id'],
-                    'cliente_nome'     => (string)($r['cliente_nome'] ?? 'Cliente #' . (int)$r['cliente_id']),
-                    'valor'            => (float)$r['valor'],
-                    'vencimento'       => $venc,
-                    'status'           => $st,
-                    'status_label'     => $this->statusLabel($st),
-                    'pago_em'          => $r['pago_em'] ?? null,
-                    'forma_pagamento'  => (string)($r['baixa_plataforma'] ?: ($r['payment_method_id'] ?: '')),
-                    'baixa_observacao' => $r['baixa_observacao'] ?? null,
-                    'mp_pagamento_id'  => $mpId,
-                    'origem_tipo'      => $oTipo,
-                    'origem_id'        => $oId,
-                    'competencia'      => $comp !== '' ? $comp : null,
-                    'external_ref'     => (string)($r['external_reference'] ?? ''),
-                    'admin_url'        => $adminUrl,
-                    'pode_baixar'      => !$isPaid,
+                    'uid'                  => 'mp_pagamento:' . $mpId,
+                    'entidade'             => 'mp_pagamento',
+                    'entidade_id'          => $mpId,
+                    'origem_grupo'         => $grupo,
+                    'origem_label'         => $origemLabel,
+                    'titulo_curto'         => $tituloCurto,
+                    'descricao'            => (string)($r['descricao'] ?? $tituloCurto),
+                    'cliente_id'           => (int)$r['cliente_id'],
+                    'cliente_nome'         => (string)($r['cliente_nome'] ?? 'Cliente #' . (int)$r['cliente_id']),
+                    'valor_original'       => $valorBase,
+                    'valor'                => (float)$r['valor'],
+                    'vencimento'           => $venc,
+                    'status'               => $st,
+                    'status_label'         => $this->statusLabel($st),
+                    'pago_em'              => $r['pago_em'] ?? null,
+                    'forma_pagamento'      => (string)($r['baixa_plataforma'] ?: ($r['payment_method_id'] ?: '')),
+                    'baixa_observacao'     => $r['baixa_observacao'] ?? null,
+                    'juros_isentos'        => !empty($r['juros_isentos']),
+                    'juros_isentos_motivo' => $r['juros_isentos_motivo'] ?? null,
+                    'valor_multa'          => (float)($r['valor_multa'] ?? 0),
+                    'valor_juros'          => (float)($r['valor_juros'] ?? 0),
+                    'dias_atraso'          => (int)($r['dias_atraso'] ?? 0),
+                    'mp_pagamento_id'      => $mpId,
+                    'origem_tipo'          => $oTipo,
+                    'origem_id'            => $oId,
+                    'competencia'          => $comp !== '' ? $comp : null,
+                    'external_ref'         => (string)($r['external_reference'] ?? ''),
+                    'admin_url'            => $adminUrl,
+                    'pode_baixar'          => !$isPaid,
                 ];
             }
         } catch (Throwable $e) {
@@ -517,24 +527,27 @@ final class ReceivablesService
                         'entidade_id'      => $fid,
                         'origem_grupo'     => 'contabil',
                         'origem_label'     => 'Lançamento Manual',
-                        'titulo_curto'     => 'Receita #' . $fid,
-                        'descricao'        => (string)$f['descricao'],
-                        'cliente_id'       => !empty($f['cliente_fornecedor_id']) ? (int)$f['cliente_fornecedor_id'] : null,
-                        'cliente_nome'     => (string)($f['cliente_nome'] ?: 'Receita Avulsa / Sem Cliente'),
-                        'valor'            => (float)$f['valor'],
-                        'vencimento'       => $venc,
-                        'status'           => $st,
-                        'status_label'     => $this->statusLabel($st),
-                        'pago_em'          => $f['data_pagamento'] ?? null,
-                        'forma_pagamento'  => (string)($f['forma_recebimento'] ?? ''),
-                        'baixa_observacao' => $f['observacao_baixa'] ?? null,
-                        'mp_pagamento_id'  => null,
-                        'origem_tipo'      => 'contabil',
-                        'origem_id'        => $fid,
-                        'competencia'      => null,
-                        'external_ref'     => 'FIN-' . $fid,
-                        'admin_url'        => '/admin/contabil#lancamento-' . $fid,
-                        'pode_baixar'      => !$isPaid,
+                        'titulo_curto'         => 'Receita #' . $fid,
+                        'descricao'            => (string)$f['descricao'],
+                        'cliente_id'           => !empty($f['cliente_fornecedor_id']) ? (int)$f['cliente_fornecedor_id'] : null,
+                        'cliente_nome'         => (string)($f['cliente_nome'] ?: 'Receita Avulsa / Sem Cliente'),
+                        'valor_original'       => (float)$f['valor'],
+                        'valor'                => (float)$f['valor'],
+                        'vencimento'           => $venc,
+                        'status'               => $st,
+                        'status_label'         => $this->statusLabel($st),
+                        'pago_em'              => $f['data_pagamento'] ?? null,
+                        'forma_pagamento'      => (string)($f['forma_recebimento'] ?? ''),
+                        'baixa_observacao'     => $f['observacao_baixa'] ?? null,
+                        'juros_isentos'        => !empty($f['juros_isentos']),
+                        'juros_isentos_motivo' => $f['juros_isentos_motivo'] ?? null,
+                        'mp_pagamento_id'      => null,
+                        'origem_tipo'          => 'contabil',
+                        'origem_id'            => $fid,
+                        'competencia'          => null,
+                        'external_ref'         => 'FIN-' . $fid,
+                        'admin_url'            => '/admin/contabil#lancamento-' . $fid,
+                        'pode_baixar'          => !$isPaid,
                     ];
                 }
             } catch (Throwable $e) {
@@ -542,15 +555,52 @@ final class ReceivablesService
             }
         }
 
+        // Aplica cálculo automático de multa e juros legais por dia de atraso em TODOS os itens em aberto
+        $lateFeeService = new LateFeeService($this->db);
+        foreach ($itens as &$it) {
+            $isPaid = ($it['status'] ?? '') === 'pago';
+            $valorBase = isset($it['valor_original']) ? (float)$it['valor_original'] : (float)$it['valor'];
+            $jurosIsentos = !empty($it['juros_isentos']);
+
+            if ($isPaid) {
+                $it['valor_original'] = $valorBase;
+                $it['dias_atraso'] = (int)($it['dias_atraso'] ?? 0);
+                $it['valor_multa'] = (float)($it['valor_multa'] ?? 0);
+                $it['valor_juros'] = (float)($it['valor_juros'] ?? 0);
+                $it['total_encargos'] = round($it['valor_multa'] + $it['valor_juros'], 2);
+                $it['juros_isentos'] = $jurosIsentos;
+                $it['juros_isentos_motivo'] = $it['juros_isentos_motivo'] ?? null;
+                continue;
+            }
+
+            $calc = $lateFeeService->calcular($valorBase, (string)($it['vencimento'] ?? ''), false, $jurosIsentos, $hoje);
+            $it['valor_original']       = $calc['valor_original'];
+            $it['dias_atraso']          = $calc['dias_atraso'];
+            $it['valor_multa']          = $calc['valor_multa'];
+            $it['valor_juros']          = $calc['valor_juros'];
+            $it['total_encargos']       = $calc['total_encargos'];
+            $it['valor']                = $calc['valor_atualizado'];
+            $it['juros_isentos']        = $jurosIsentos;
+            $it['juros_isentos_motivo'] = $it['juros_isentos_motivo'] ?? null;
+            if ($calc['em_atraso'] && ($it['status'] ?? '') === 'pendente') {
+                $it['status'] = 'vencido';
+                $it['status_label'] = 'Vencido (' . $calc['dias_atraso'] . 'd)';
+            } elseif ($calc['em_atraso'] && ($it['status'] ?? '') === 'vencido') {
+                $it['status_label'] = 'Vencido (' . $calc['dias_atraso'] . 'd)';
+            }
+        }
+        unset($it);
+
         // Calcula resumo global ANTES dos filtros visuais (mas já respeitando filtro de cliente)
         $resumo = [
-            'total_pendente' => 0.0,
-            'qtd_pendente'   => 0,
-            'total_vencido'  => 0.0,
-            'qtd_vencido'    => 0,
-            'total_pago'     => 0.0,
-            'qtd_pago'       => 0,
-            'por_origem'     => [],
+            'total_pendente'           => 0.0,
+            'qtd_pendente'             => 0,
+            'total_vencido'            => 0.0,
+            'qtd_vencido'              => 0,
+            'total_encargos_pendentes' => 0.0,
+            'total_pago'               => 0.0,
+            'qtd_pago'                 => 0,
+            'por_origem'               => [],
         ];
 
         foreach ($itens as $it) {
@@ -560,6 +610,7 @@ final class ReceivablesService
             } else {
                 $resumo['total_pendente'] += $it['valor'];
                 $resumo['qtd_pendente']++;
+                $resumo['total_encargos_pendentes'] += (float)($it['total_encargos'] ?? 0);
                 if ($it['status'] === 'vencido') {
                     $resumo['total_vencido'] += $it['valor'];
                     $resumo['qtd_vencido']++;
@@ -616,6 +667,88 @@ final class ReceivablesService
     }
 
     /**
+     * Garante geração automática de mensalidades de contratos com antecedência configurada (padrão 10 dias)
+     * e disparo de lembrete ao cliente (com throttle de 1h na sessão quando não forçado).
+     */
+    public function garantirMensalidadesProximas(bool $forcar = false, ?string $dataRef = null): array
+    {
+        if (!$forcar && session_status() === PHP_SESSION_ACTIVE) {
+            $lastRun = (int)($_SESSION['__last_contract_billing_check'] ?? 0);
+            if ((time() - $lastRun) < 3600) {
+                return ['skipped' => true, 'created_charges' => 0, 'sent' => 0];
+            }
+            $_SESSION['__last_contract_billing_check'] = time();
+        }
+
+        try {
+            $dispatcher = new \Modules\AgenteNotificacoes\Services\NotificacaoDispatcher();
+            return $dispatcher->processMonthlyContractsOnly($dataRef);
+        } catch (Throwable $e) {
+            error_log('[ReceivablesService::garantirMensalidadesProximas] ' . $e->getMessage());
+            return ['error' => $e->getMessage(), 'created_charges' => 0, 'sent' => 0];
+        }
+    }
+
+    /**
+     * Retira ou restaura juros/multa de qualquer recebível em atraso (EXCLUSIVO ADMINISTRADOR em negociação).
+     */
+    public function alternarIsencaoJuros(
+        string $entidade,
+        int $entidadeId,
+        bool $isentar,
+        int $adminId,
+        ?string $motivo = null,
+        ?string $competencia = null
+    ): array {
+        if ($entidadeId <= 0) {
+            throw new RuntimeException('Registro financeiro inválido.');
+        }
+
+        $motivoClean = $motivo !== null && trim($motivo) !== '' ? mb_substr(trim($motivo), 0, 255) : 'Negociação autorizada pelo administrador';
+        $competencia = ($competencia && preg_match('/^\d{4}-\d{2}$/', $competencia)) ? $competencia : date('Y-m');
+
+        if ($entidade === 'contabil') {
+            $stmt = $this->db->prepare("
+                UPDATE financeiro_contabil
+                SET juros_isentos = :ji,
+                    juros_isentos_por = :jpor,
+                    juros_isentos_em = :jem,
+                    juros_isentos_motivo = :jmot
+                WHERE id = :id AND status <> 'pago'
+            ");
+            $stmt->bindValue(':ji', $isentar ? 1 : 0, PDO::PARAM_INT);
+            $stmt->bindValue(':jpor', $isentar ? $adminId : null, $isentar ? PDO::PARAM_INT : PDO::PARAM_NULL);
+            $stmt->bindValue(':jem', $isentar ? date('Y-m-d H:i:s') : null, $isentar ? PDO::PARAM_STR : PDO::PARAM_NULL);
+            $stmt->bindValue(':jmot', $isentar ? $motivoClean : null, $isentar ? PDO::PARAM_STR : PDO::PARAM_NULL);
+            $stmt->bindValue(':id', $entidadeId, PDO::PARAM_INT);
+            $stmt->execute();
+            return [
+                'ok'       => true,
+                'mensagem' => $isentar
+                    ? 'Juros e multa retirados com sucesso para negociação (Receita #' . $entidadeId . ').'
+                    : 'Cálculo automático de juros restaurado (Receita #' . $entidadeId . ').',
+            ];
+        }
+
+        $pagService = new PagamentoService();
+        $cobrancaId = $entidade === 'mp_pagamento'
+            ? $entidadeId
+            : $this->garantirCobrancaParaEntidade($entidade, $entidadeId, $competencia, $pagService);
+
+        $sync = $pagService->alterarIsencaoJuros($cobrancaId, $isentar, $adminId, $motivoClean);
+        $valorFmt = 'R$ ' . number_format((float)$sync['calculo']['valor_atualizado'], 2, ',', '.');
+
+        return [
+            'ok'          => true,
+            'cobranca_id' => $cobrancaId,
+            'calculo'     => $sync['calculo'],
+            'mensagem'    => $isentar
+                ? 'Juros e multa retirados para negociação! Valor atualizado para pagamento: ' . $valorFmt . '.'
+                : 'Cálculo automático de juros restaurado! Valor atualizado: ' . $valorFmt . '.',
+        ];
+    }
+
+    /**
      * Dá baixa manual em qualquer recebível da DevSolutio (ex.: pagamento recebido por outra plataforma).
      */
     public function darBaixaManual(string $entidade, int $entidadeId, array $dados): array
@@ -653,24 +786,36 @@ final class ReceivablesService
         }
 
         if ($entidade === 'contabil') {
+            $rowStmt = $this->db->prepare("SELECT * FROM financeiro_contabil WHERE id = :id AND status <> 'pago' LIMIT 1");
+            $rowStmt->bindValue(':id', $entidadeId, PDO::PARAM_INT);
+            $rowStmt->execute();
+            $finRow = $rowStmt->fetch();
+            if (!$finRow) {
+                throw new RuntimeException('Lançamento não encontrado ou já estava quitado.');
+            }
+
+            $lateFee = new LateFeeService($this->db);
+            $calc = $lateFee->calcular((float)$finRow['valor'], (string)$finRow['data_vencimento'], false, !empty($finRow['juros_isentos']), $dataPgto);
+
             $stmt = $this->db->prepare("
                 UPDATE financeiro_contabil
                 SET status = 'pago',
+                    valor = :val,
+                    valor_juros_cobrado = :vjc,
                     data_pagamento = :dp,
                     forma_recebimento = :forma,
                     observacao_baixa = :obs,
                     baixado_por = :bpor
                 WHERE id = :id AND status <> 'pago'
             ");
+            $stmt->bindValue(':val', number_format($calc['valor_atualizado'], 2, '.', ''));
+            $stmt->bindValue(':vjc', number_format($calc['total_encargos'], 2, '.', ''));
             $stmt->bindValue(':dp', $dataPgto);
             $stmt->bindValue(':forma', $plataforma);
             $stmt->bindValue(':obs', $observacao, $observacao !== null ? PDO::PARAM_STR : PDO::PARAM_NULL);
             $stmt->bindValue(':bpor', $baixadoPor, $baixadoPor !== null ? PDO::PARAM_INT : PDO::PARAM_NULL);
             $stmt->bindValue(':id', $entidadeId, PDO::PARAM_INT);
             $stmt->execute();
-            if ($stmt->rowCount() === 0) {
-                throw new RuntimeException('Lançamento não encontrado ou já estava quitado.');
-            }
             return ['ok' => true, 'mensagem' => 'Receita #' . $entidadeId . ' baixada com sucesso (' . $plataforma . ').'];
         }
 
@@ -714,6 +859,8 @@ final class ReceivablesService
      */
     public function getDetalheCompleto(string $entidade, int $entidadeId, ?int $expectedClienteId = null): ?array
     {
+        $lateFee = new LateFeeService($this->db);
+
         if ($entidade === 'mp_pagamento') {
             $stmt = $this->db->prepare("
                 SELECT p.*, u.nome AS cliente_nome
@@ -731,6 +878,13 @@ final class ReceivablesService
                 return null;
             }
 
+            $isPaid = ($cob['status'] ?? '') === 'pago';
+            $valorOriginal = isset($cob['valor_original']) && $cob['valor_original'] !== null
+                ? (float)$cob['valor_original']
+                : (float)$cob['valor'];
+            $calc = $lateFee->calcular($valorOriginal, (string)($cob['vencimento'] ?? ''), $isPaid, !empty($cob['juros_isentos']));
+            $valorExibir = $isPaid ? (float)$cob['valor'] : (float)$calc['valor_atualizado'];
+
             $origemTipo = (string)($cob['origem_tipo'] ?? 'avulso');
             $origemId = !empty($cob['origem_id']) ? (int)$cob['origem_id'] : 0;
             $base = [
@@ -738,7 +892,12 @@ final class ReceivablesService
                 'origem_label'    => $this->mapOrigemMp($origemTipo, $origemId, (int)$cob['id'])[1],
                 'referencia'      => (string)($cob['external_reference'] ?? ('#' . (int)$cob['id'])),
                 'cliente_nome'    => (string)($cob['cliente_nome'] ?? ''),
-                'valor'           => (float)$cob['valor'],
+                'valor_original'  => $valorOriginal,
+                'valor'           => $valorExibir,
+                'dias_atraso'     => $calc['dias_atraso'],
+                'valor_multa'     => $isPaid ? (float)($cob['valor_multa'] ?? 0) : $calc['valor_multa'],
+                'valor_juros'     => $isPaid ? (float)($cob['valor_juros'] ?? 0) : $calc['valor_juros'],
+                'juros_isentos'   => !empty($cob['juros_isentos']),
                 'vencimento'      => (string)($cob['vencimento'] ?? ''),
                 'status'          => (string)($cob['status'] ?? 'pendente'),
                 'status_label'    => $this->statusLabel((string)($cob['status'] ?? 'pendente')),
@@ -748,6 +907,16 @@ final class ReceivablesService
                 'print_url'       => null,
                 'pdf_url'         => null,
             ];
+
+            if (!$isPaid && $calc['dias_atraso'] > 0) {
+                if (!empty($cob['juros_isentos'])) {
+                    $base['campos_extras']['Negociação'] = 'Juros e multa retirados pela DevSolutio';
+                } elseif ($calc['total_encargos'] > 0) {
+                    $base['campos_extras']['Valor Principal'] = 'R$ ' . number_format($valorOriginal, 2, ',', '.');
+                    $base['campos_extras']['Multa Moratória (' . number_format($calc['multa_percentual'], 2, ',', '.') . '%)'] = 'R$ ' . number_format($calc['valor_multa'], 2, ',', '.');
+                    $base['campos_extras']['Juros de Mora (' . $calc['dias_atraso'] . ' dia(s))'] = 'R$ ' . number_format($calc['valor_juros'], 2, ',', '.');
+                }
+            }
 
             if (!empty($cob['baixa_plataforma'])) {
                 $base['campos_extras']['Forma de Recebimento'] = (string)$cob['baixa_plataforma'];
@@ -785,6 +954,16 @@ final class ReceivablesService
         $sub = $this->carregarDetalhesOrigem($mapTipo[$entidade], $entidadeId, $expectedClienteId);
         if (!$sub) {
             return null;
+        }
+
+        $isPaid = ($sub['status'] ?? '') === 'pago';
+        $calc = $lateFee->calcular((float)$sub['valor'], (string)($sub['vencimento'] ?? ''), $isPaid, false);
+        if (!$isPaid && $calc['total_encargos'] > 0) {
+            $sub['valor_original'] = $calc['valor_original'];
+            $sub['valor'] = $calc['valor_atualizado'];
+            $sub['campos_extras']['Valor Principal'] = 'R$ ' . number_format($calc['valor_original'], 2, ',', '.');
+            $sub['campos_extras']['Multa Moratória (' . number_format($calc['multa_percentual'], 2, ',', '.') . '%)'] = 'R$ ' . number_format($calc['valor_multa'], 2, ',', '.');
+            $sub['campos_extras']['Juros de Mora (' . $calc['dias_atraso'] . ' dia(s))'] = 'R$ ' . number_format($calc['valor_juros'], 2, ',', '.');
         }
         return $sub;
     }

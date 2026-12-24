@@ -17,7 +17,7 @@ final class SchemaMigrator
 
     public static function ensureIfNeeded(): void
     {
-        if (self::$checkedInProcess || !empty($_SESSION['__schema_v5_2_ready'])) {
+        if (self::$checkedInProcess || !empty($_SESSION['__schema_v5_3_ready'])) {
             return;
         }
         self::$checkedInProcess = true;
@@ -26,7 +26,7 @@ final class SchemaMigrator
             $pdo = Database::connection();
             if (self::isAlreadyMigrated($pdo)) {
                 if (session_status() === PHP_SESSION_ACTIVE) {
-                    $_SESSION['__schema_v5_2_ready'] = true;
+                    $_SESSION['__schema_v5_3_ready'] = true;
                 }
                 return;
             }
@@ -34,17 +34,17 @@ final class SchemaMigrator
             self::migrate($pdo);
 
             if (self::isAlreadyMigrated($pdo) && session_status() === PHP_SESSION_ACTIVE) {
-                $_SESSION['__schema_v5_2_ready'] = true;
+                $_SESSION['__schema_v5_3_ready'] = true;
             }
         } catch (Throwable $e) {
-            error_log('[SchemaMigrator] Aviso ao verificar/migrar schema v5.2: ' . $e->getMessage());
+            error_log('[SchemaMigrator] Aviso ao verificar/migrar schema v5.3: ' . $e->getMessage());
         }
     }
 
     public static function isAlreadyMigrated(PDO $pdo): bool
     {
         $requiredTables = [
-            'avulso_services', 'budgets', 'budget_items', 'projetos_software', 'financeiro_contabil',
+            'avulso_services', 'budgets', 'budget_items', 'projetos_software', 'financeiro_contabil', 'financeiro_config',
             'mkt_projetos', 'mkt_plataformas', 'mkt_documento_revisoes', 'mkt_etapas', 'mkt_comentarios', 'mkt_anexos', 'mkt_aprovacoes_log',
             'os_ordens', 'os_fotos', 'os_orcamento_itens', 'os_aprovacoes_log',
             'mp_configuracoes', 'mp_config_auditoria', 'mp_pagamentos', 'mp_webhook_logs', 'notificacoes_log',
@@ -79,7 +79,10 @@ final class SchemaMigrator
             && self::columnExists($pdo, 'tickets', 'solicitante_nome')
             && self::columnExists($pdo, 'tickets', 'os_id')
             && self::columnExists($pdo, 'mp_pagamentos', 'baixa_plataforma')
+            && self::columnExists($pdo, 'mp_pagamentos', 'juros_isentos')
+            && self::columnExists($pdo, 'mp_pagamentos', 'valor_original')
             && self::columnExists($pdo, 'financeiro_contabil', 'forma_recebimento')
+            && self::columnExists($pdo, 'financeiro_contabil', 'juros_isentos')
             && self::columnTypeContains($pdo, 'users', 'perfil', 'superadmin')
             && self::columnTypeContains($pdo, 'users', 'perfil', 'engenheiro')
             && self::columnTypeContains($pdo, 'mp_pagamentos', 'origem_tipo', 'venda')
@@ -184,6 +187,19 @@ final class SchemaMigrator
                     `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
             ",
+            'financeiro_config' => "
+                CREATE TABLE IF NOT EXISTS `financeiro_config` (
+                    `id` TINYINT UNSIGNED NOT NULL PRIMARY KEY DEFAULT 1,
+                    `dias_antecedencia_contrato` TINYINT UNSIGNED NOT NULL DEFAULT 10,
+                    `multa_atraso_percentual` DECIMAL(5, 2) NOT NULL DEFAULT 2.00,
+                    `juros_mora_mensal_percentual` DECIMAL(5, 2) NOT NULL DEFAULT 1.00,
+                    `juros_mora_diario_percentual` DECIMAL(6, 4) NOT NULL DEFAULT 0.0333,
+                    `aplicar_juros_automatico` TINYINT(1) NOT NULL DEFAULT 1,
+                    `updated_by` INT NULL,
+                    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ",
             'ticket_historico' => "
                 CREATE TABLE IF NOT EXISTS `ticket_historico` (
                     `id` INT AUTO_INCREMENT PRIMARY KEY,
@@ -264,6 +280,11 @@ final class SchemaMigrator
             ['financeiro_contabil', 'forma_recebimento', "ALTER TABLE `financeiro_contabil` ADD COLUMN `forma_recebimento` VARCHAR(80) NULL"],
             ['financeiro_contabil', 'observacao_baixa', "ALTER TABLE `financeiro_contabil` ADD COLUMN `observacao_baixa` TEXT NULL"],
             ['financeiro_contabil', 'baixado_por', "ALTER TABLE `financeiro_contabil` ADD COLUMN `baixado_por` INT NULL"],
+            ['financeiro_contabil', 'juros_isentos', "ALTER TABLE `financeiro_contabil` ADD COLUMN `juros_isentos` TINYINT(1) NOT NULL DEFAULT 0"],
+            ['financeiro_contabil', 'juros_isentos_por', "ALTER TABLE `financeiro_contabil` ADD COLUMN `juros_isentos_por` INT NULL"],
+            ['financeiro_contabil', 'juros_isentos_em', "ALTER TABLE `financeiro_contabil` ADD COLUMN `juros_isentos_em` DATETIME NULL"],
+            ['financeiro_contabil', 'juros_isentos_motivo', "ALTER TABLE `financeiro_contabil` ADD COLUMN `juros_isentos_motivo` VARCHAR(255) NULL"],
+            ['financeiro_contabil', 'valor_juros_cobrado', "ALTER TABLE `financeiro_contabil` ADD COLUMN `valor_juros_cobrado` DECIMAL(10, 2) NOT NULL DEFAULT 0.00"],
             ['avulso_services', 'mp_pagamento_id', "ALTER TABLE `avulso_services` ADD COLUMN `mp_pagamento_id` INT NULL"],
             ['avulso_services', 'aprovado_em', "ALTER TABLE `avulso_services` ADD COLUMN `aprovado_em` DATETIME NULL"],
             ['avulso_services', 'pagar_depois', "ALTER TABLE `avulso_services` ADD COLUMN `pagar_depois` TINYINT(1) NOT NULL DEFAULT 0"],
@@ -786,9 +807,17 @@ final class SchemaMigrator
         }
         if (self::tableExists($pdo, 'mp_pagamentos')) {
             $mpCols = [
-                'baixa_plataforma' => "ALTER TABLE `mp_pagamentos` ADD COLUMN `baixa_plataforma` VARCHAR(80) NULL",
-                'baixa_observacao' => "ALTER TABLE `mp_pagamentos` ADD COLUMN `baixa_observacao` TEXT NULL",
-                'baixado_por'      => "ALTER TABLE `mp_pagamentos` ADD COLUMN `baixado_por` INT NULL",
+                'baixa_plataforma'     => "ALTER TABLE `mp_pagamentos` ADD COLUMN `baixa_plataforma` VARCHAR(80) NULL",
+                'baixa_observacao'     => "ALTER TABLE `mp_pagamentos` ADD COLUMN `baixa_observacao` TEXT NULL",
+                'baixado_por'          => "ALTER TABLE `mp_pagamentos` ADD COLUMN `baixado_por` INT NULL",
+                'valor_original'       => "ALTER TABLE `mp_pagamentos` ADD COLUMN `valor_original` DECIMAL(10, 2) NULL",
+                'valor_multa'          => "ALTER TABLE `mp_pagamentos` ADD COLUMN `valor_multa` DECIMAL(10, 2) NOT NULL DEFAULT 0.00",
+                'valor_juros'          => "ALTER TABLE `mp_pagamentos` ADD COLUMN `valor_juros` DECIMAL(10, 2) NOT NULL DEFAULT 0.00",
+                'dias_atraso'          => "ALTER TABLE `mp_pagamentos` ADD COLUMN `dias_atraso` INT UNSIGNED NOT NULL DEFAULT 0",
+                'juros_isentos'        => "ALTER TABLE `mp_pagamentos` ADD COLUMN `juros_isentos` TINYINT(1) NOT NULL DEFAULT 0",
+                'juros_isentos_por'    => "ALTER TABLE `mp_pagamentos` ADD COLUMN `juros_isentos_por` INT NULL",
+                'juros_isentos_em'     => "ALTER TABLE `mp_pagamentos` ADD COLUMN `juros_isentos_em` DATETIME NULL",
+                'juros_isentos_motivo' => "ALTER TABLE `mp_pagamentos` ADD COLUMN `juros_isentos_motivo` VARCHAR(255) NULL",
             ];
             foreach ($mpCols as $col => $sql) {
                 if (!self::columnExists($pdo, 'mp_pagamentos', $col)) {
@@ -800,6 +829,13 @@ final class SchemaMigrator
                     }
                 }
             }
+            if (self::columnExists($pdo, 'mp_pagamentos', 'valor_original')) {
+                try {
+                    $pdo->exec("UPDATE `mp_pagamentos` SET `valor_original` = `valor` WHERE `valor_original` IS NULL");
+                } catch (Throwable $e) {
+                    error_log('[SchemaMigrator] backfill mp_pagamentos.valor_original: ' . $e->getMessage());
+                }
+            }
         }
         if (self::tableExists($pdo, 'notificacoes_log') && !self::columnTypeContains($pdo, 'notificacoes_log', 'tipo_pendencia', 'orcamento_pendente_lembrete')) {
             try {
@@ -807,6 +843,15 @@ final class SchemaMigrator
                 $applied[] = 'ALTER notificacoes_log.tipo_pendencia (+v5)';
             } catch (Throwable $e) {
                 error_log('[SchemaMigrator] notificacoes_log.tipo_pendencia: ' . $e->getMessage());
+            }
+        }
+
+        // Garante registro singleton de configuração financeira (10 dias de antecedência + juros/multa legais)
+        if (self::tableExists($pdo, 'financeiro_config')) {
+            try {
+                $pdo->exec("INSERT IGNORE INTO `financeiro_config` (`id`, `dias_antecedencia_contrato`, `multa_atraso_percentual`, `juros_mora_mensal_percentual`, `juros_mora_diario_percentual`, `aplicar_juros_automatico`) VALUES (1, 10, 2.00, 1.00, 0.0333, 1)");
+            } catch (Throwable $e) {
+                error_log('[SchemaMigrator] seed financeiro_config: ' . $e->getMessage());
             }
         }
 

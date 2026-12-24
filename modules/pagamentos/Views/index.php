@@ -82,7 +82,18 @@ $csrf = Security::esc($csrf_token ?? '');
                 </div>
 
                 <div class="flex flex-col sm:items-end gap-2.5 shrink-0">
-                    <div class="text-2xl font-extrabold text-gray-900 whitespace-nowrap"><?= Security::esc($valorFmt) ?></div>
+                    <div class="sm:text-right">
+                        <div class="text-2xl font-extrabold text-gray-900 whitespace-nowrap"><?= Security::esc($valorFmt) ?></div>
+                        <?php if (!empty($item['juros_isentos']) && (int)($item['dias_atraso'] ?? 0) > 0): ?>
+                            <span class="inline-block mt-0.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">
+                                <i class="fas fa-handshake mr-1"></i> Negociação · Sem juros
+                            </span>
+                        <?php elseif ((float)($item['total_encargos'] ?? 0) > 0): ?>
+                            <span class="inline-block mt-0.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-100 text-rose-800">
+                                Inclui multa/juros (<?= (int)$item['dias_atraso'] ?>d de atraso)
+                            </span>
+                        <?php endif; ?>
+                    </div>
                     <div class="flex flex-wrap items-center gap-2">
                         <button type="button"
                                 onclick="abrirMaioresDetalhes(<?= htmlspecialchars(json_encode($item['entidade']), ENT_QUOTES, 'UTF-8') ?>, <?= (int)$item['entidade_id'] ?>)"

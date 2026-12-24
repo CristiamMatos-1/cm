@@ -186,6 +186,10 @@ final class PagamentoService
             throw new RuntimeException('Esta cobrança foi cancelada e não pode ser paga.');
         }
 
+        // Recalcula automaticamente juros/multa legais por atraso (ou respeita isenção do Admin em negociação)
+        $sync = $this->sincronizarEncargosCobranca($cobranca);
+        $cobranca = $sync['cobranca'];
+
         $config = $this->configRepo->getSafeConfig();
         if (!$config['has_access_token'] || $config['public_key'] === '') {
             throw new RuntimeException('A integração do Mercado Pago ainda não foi configurada pelo Superadministrador.');
@@ -531,9 +535,21 @@ final class PagamentoService
                 return false;
             }
 
+            // Calcula encargos até a data do pagamento (ou zero se o Admin retirou os juros em negociação)
+            $lateFee = new \app\Services\LateFeeService($pdo);
+            $valorBase = isset($cobranca['valor_original']) && $cobranca['valor_original'] !== null
+                ? (float)$cobranca['valor_original']
+                : (float)$cobranca['valor'];
+            $calc = $lateFee->calcular($valorBase, (string)$cobranca['vencimento'], false, !empty($cobranca['juros_isentos']), $dataDate);
+
             $up = $pdo->prepare("
                 UPDATE mp_pagamentos
                 SET status = 'pago',
+                    valor_original = :vo,
+                    valor_multa = :vm,
+                    valor_juros = :vj,
+                    dias_atraso = :da,
+                    valor = :va,
                     mp_status = COALESCE(mp_status, 'approved'),
                     mp_status_detail = COALESCE(mp_status_detail, 'manual_settlement'),
                     payment_method_id = COALESCE(NULLIF(payment_method_id, ''), :pm),
@@ -543,6 +559,11 @@ final class PagamentoService
                     baixado_por = :bpor
                 WHERE id = :id
             ");
+            $up->bindValue(':vo', number_format($calc['valor_original'], 2, '.', ''));
+            $up->bindValue(':vm', number_format($calc['valor_multa'], 2, '.', ''));
+            $up->bindValue(':vj', number_format($calc['valor_juros'], 2, '.', ''));
+            $up->bindValue(':da', (int)$calc['dias_atraso'], PDO::PARAM_INT);
+            $up->bindValue(':va', number_format($calc['valor_atualizado'], 2, '.', ''));
             $up->bindValue(':pm', mb_substr($plataforma, 0, 50));
             $up->bindValue(':pago_em', $pagoEm);
             $up->bindValue(':plat', $plataforma);
@@ -551,11 +572,14 @@ final class PagamentoService
             $up->bindValue(':id', $cobrancaId, PDO::PARAM_INT);
             $up->execute();
 
+            $cobranca['valor'] = $calc['valor_atualizado'];
             $this->efetuarBaixaRelacionada($pdo, $cobranca, [
-                'data_pagamento'    => $dataDate,
-                'forma_recebimento' => $plataforma,
-                'observacao_baixa'  => $observacao,
-                'baixado_por'       => $baixadoPor,
+                'data_pagamento'      => $dataDate,
+                'forma_recebimento'   => $plataforma,
+                'observacao_baixa'    => $observacao,
+                'baixado_por'         => $baixadoPor,
+                'valor_final'         => $calc['valor_atualizado'],
+                'valor_juros_cobrado' => $calc['total_encargos'],
             ]);
             $pdo->commit();
 
@@ -574,6 +598,146 @@ final class PagamentoService
     }
 
     /**
+     * Recalcula e sincroniza multa moratória e juros diários de uma cobrança em aberto (ou respeita isenção de negociação do Admin).
+     * Se o valor cobrável mudar, invalida QR Code Pix antigo para garantir cobrança do valor exato atualizado/negociado.
+     */
+    public function sincronizarEncargosCobranca(array $cobranca, ?string $dataRef = null): array
+    {
+        $isPaid = ($cobranca['status'] ?? '') === 'pago';
+        $isCancelled = in_array($cobranca['status'] ?? '', ['cancelado', 'estornado'], true);
+        $jurosIsentos = !empty($cobranca['juros_isentos']);
+
+        $valorBase = isset($cobranca['valor_original']) && $cobranca['valor_original'] !== null
+            ? (float)$cobranca['valor_original']
+            : (float)($cobranca['valor'] ?? 0);
+
+        $lateFee = new \app\Services\LateFeeService();
+        $calc = $lateFee->calcular(
+            $valorBase,
+            (string)($cobranca['vencimento'] ?? ''),
+            $isPaid || $isCancelled,
+            $jurosIsentos,
+            $dataRef
+        );
+
+        if (!$isPaid && !$isCancelled && !empty($cobranca['id'])) {
+            $oldVal = round((float)($cobranca['valor'] ?? 0), 2);
+            $newVal = round((float)$calc['valor_atualizado'], 2);
+            $changedVal = abs($oldVal - $newVal) >= 0.01;
+            $changedMeta = abs((float)($cobranca['valor_multa'] ?? 0) - $calc['valor_multa']) >= 0.01
+                || abs((float)($cobranca['valor_juros'] ?? 0) - $calc['valor_juros']) >= 0.01
+                || (int)($cobranca['dias_atraso'] ?? 0) !== (int)$calc['dias_atraso']
+                || ($cobranca['valor_original'] ?? null) === null
+                || ($calc['em_atraso'] && ($cobranca['status'] ?? '') === 'pendente');
+
+            if ($changedVal || $changedMeta) {
+                $pdo = Database::connection();
+                $sql = "
+                    UPDATE mp_pagamentos
+                    SET valor_original = :vo,
+                        valor_multa    = :vm,
+                        valor_juros    = :vj,
+                        dias_atraso    = :da,
+                        valor          = :va,
+                        status         = CASE WHEN status = 'pendente' AND :em_atraso = 1 THEN 'vencido' ELSE status END
+                ";
+                if ($changedVal) {
+                    $sql .= ", qr_code = NULL, qr_code_base64 = NULL, ticket_url = NULL, expires_at = NULL";
+                }
+                $sql .= " WHERE id = :id";
+
+                $up = $pdo->prepare($sql);
+                $up->bindValue(':vo', number_format($calc['valor_original'], 2, '.', ''));
+                $up->bindValue(':vm', number_format($calc['valor_multa'], 2, '.', ''));
+                $up->bindValue(':vj', number_format($calc['valor_juros'], 2, '.', ''));
+                $up->bindValue(':da', (int)$calc['dias_atraso'], PDO::PARAM_INT);
+                $up->bindValue(':va', number_format($calc['valor_atualizado'], 2, '.', ''));
+                $up->bindValue(':em_atraso', $calc['em_atraso'] ? 1 : 0, PDO::PARAM_INT);
+                $up->bindValue(':id', (int)$cobranca['id'], PDO::PARAM_INT);
+                $up->execute();
+
+                $cobranca['valor_original'] = $calc['valor_original'];
+                $cobranca['valor_multa']    = $calc['valor_multa'];
+                $cobranca['valor_juros']    = $calc['valor_juros'];
+                $cobranca['dias_atraso']    = $calc['dias_atraso'];
+                $cobranca['valor']          = $calc['valor_atualizado'];
+                if ($calc['em_atraso'] && ($cobranca['status'] ?? '') === 'pendente') {
+                    $cobranca['status'] = 'vencido';
+                }
+                if ($changedVal) {
+                    $cobranca['qr_code'] = null;
+                    $cobranca['qr_code_base64'] = null;
+                    $cobranca['ticket_url'] = null;
+                    $cobranca['expires_at'] = null;
+                }
+            }
+        }
+
+        return [
+            'cobranca' => $cobranca,
+            'calculo'  => $calc,
+        ];
+    }
+
+    /**
+     * Retira ou restaura juros/multa de uma cobrança (EXCLUSIVO ADMINISTRADOR em caso de negociação).
+     */
+    public function alterarIsencaoJuros(int $cobrancaId, bool $isentar, ?int $adminId = null, ?string $motivo = null): array
+    {
+        $pdo = Database::connection();
+        $cobranca = $this->repo->findById($cobrancaId);
+        if (!$cobranca) {
+            throw new RuntimeException('Cobrança não encontrada.');
+        }
+        if ($cobranca['status'] === 'pago') {
+            throw new RuntimeException('Não é possível alterar juros de uma cobrança já paga.');
+        }
+
+        $motivoClean = $motivo !== null && trim($motivo) !== '' ? mb_substr(trim($motivo), 0, 255) : null;
+        $valorBase = isset($cobranca['valor_original']) && $cobranca['valor_original'] !== null
+            ? (float)$cobranca['valor_original']
+            : (float)$cobranca['valor'];
+
+        $up = $pdo->prepare("
+            UPDATE mp_pagamentos
+            SET valor_original       = COALESCE(valor_original, :vo),
+                juros_isentos        = :ji,
+                juros_isentos_por    = :jpor,
+                juros_isentos_em     = :jem,
+                juros_isentos_motivo = :jmot,
+                qr_code              = NULL,
+                qr_code_base64       = NULL,
+                ticket_url           = NULL,
+                expires_at           = NULL
+            WHERE id = :id
+        ");
+        $up->bindValue(':vo', number_format($valorBase, 2, '.', ''));
+        $up->bindValue(':ji', $isentar ? 1 : 0, PDO::PARAM_INT);
+        $up->bindValue(':jpor', $isentar && $adminId !== null ? $adminId : null, ($isentar && $adminId !== null) ? PDO::PARAM_INT : PDO::PARAM_NULL);
+        $up->bindValue(':jem', $isentar ? date('Y-m-d H:i:s') : null, $isentar ? PDO::PARAM_STR : PDO::PARAM_NULL);
+        $up->bindValue(':jmot', $isentar ? $motivoClean : null, ($isentar && $motivoClean !== null) ? PDO::PARAM_STR : PDO::PARAM_NULL);
+        $up->bindValue(':id', $cobrancaId, PDO::PARAM_INT);
+        $up->execute();
+
+        if (!empty($cobranca['financeiro_contabil_id'])) {
+            $upFin = $pdo->prepare("
+                UPDATE financeiro_contabil
+                SET juros_isentos = :ji, juros_isentos_por = :jpor, juros_isentos_em = :jem, juros_isentos_motivo = :jmot
+                WHERE id = :fid
+            ");
+            $upFin->bindValue(':ji', $isentar ? 1 : 0, PDO::PARAM_INT);
+            $upFin->bindValue(':jpor', $isentar && $adminId !== null ? $adminId : null, ($isentar && $adminId !== null) ? PDO::PARAM_INT : PDO::PARAM_NULL);
+            $upFin->bindValue(':jem', $isentar ? date('Y-m-d H:i:s') : null, $isentar ? PDO::PARAM_STR : PDO::PARAM_NULL);
+            $upFin->bindValue(':jmot', $isentar ? $motivoClean : null, ($isentar && $motivoClean !== null) ? PDO::PARAM_STR : PDO::PARAM_NULL);
+            $upFin->bindValue(':fid', (int)$cobranca['financeiro_contabil_id'], PDO::PARAM_INT);
+            $upFin->execute();
+        }
+
+        $reloaded = $this->repo->findById($cobrancaId) ?: $cobranca;
+        return $this->sincronizarEncargosCobranca($reloaded);
+    }
+
+    /**
      * Retorna ou cria de forma idempotente a cobrança mensal (mp_pagamentos) de um contrato para a competência informada.
      */
     public function obterOuCriarCobrancaContratoMes(array $contrato, ?string $competencia = null): array
@@ -587,7 +751,7 @@ final class PagamentoService
 
         $pdo = Database::connection();
         $chk = $pdo->prepare("
-            SELECT id, external_reference, status, valor, vencimento
+            SELECT id, external_reference, status, valor, vencimento, juros_isentos
             FROM mp_pagamentos
             WHERE origem_tipo = 'contrato' AND origem_id = :oid AND competencia = :comp
             ORDER BY id DESC
@@ -602,6 +766,7 @@ final class PagamentoService
                 'id'                 => (int)$existing['id'],
                 'external_reference' => (string)$existing['external_reference'],
                 'status'             => (string)$existing['status'],
+                'juros_isentos'      => !empty($existing['juros_isentos']),
                 'created'            => false,
             ];
         }
@@ -627,6 +792,7 @@ final class PagamentoService
             'id'                 => (int)$created['id'],
             'external_reference' => (string)$created['external_reference'],
             'status'             => 'pendente',
+            'juros_isentos'      => false,
             'created'            => true,
         ];
     }
@@ -640,6 +806,8 @@ final class PagamentoService
         if (!$cobranca || $cobranca['status'] === 'pago') {
             return null;
         }
+        $sync = $this->sincronizarEncargosCobranca($cobranca);
+        $cobranca = $sync['cobranca'];
 
         $config = $this->configRepo->getSafeConfig();
         if (!$config['enable_bank_transfer'] || !$config['has_access_token']) {
@@ -666,17 +834,25 @@ final class PagamentoService
         $forma = !empty($meta['forma_recebimento']) ? (string)$meta['forma_recebimento'] : null;
         $obs = $meta['observacao_baixa'] ?? null;
         $baixadoPor = isset($meta['baixado_por']) ? (int)$meta['baixado_por'] : null;
+        $valorFinal = isset($meta['valor_final']) ? (float)$meta['valor_final'] : (float)($cobranca['valor'] ?? 0);
+        $valorJurosCobrado = isset($meta['valor_juros_cobrado'])
+            ? (float)$meta['valor_juros_cobrado']
+            : round((float)($cobranca['valor_multa'] ?? 0) + (float)($cobranca['valor_juros'] ?? 0), 2);
 
         if (!empty($cobranca['financeiro_contabil_id'])) {
             $updFin = $pdo->prepare("
                 UPDATE financeiro_contabil
                 SET status = 'pago',
+                    valor = :val,
+                    valor_juros_cobrado = :vjc,
                     data_pagamento = :dp,
                     forma_recebimento = COALESCE(:forma, forma_recebimento),
                     observacao_baixa = COALESCE(:obs, observacao_baixa),
                     baixado_por = COALESCE(:bpor, baixado_por)
                 WHERE id = :fid
             ");
+            $updFin->bindValue(':val', number_format($valorFinal, 2, '.', ''));
+            $updFin->bindValue(':vjc', number_format($valorJurosCobrado, 2, '.', ''));
             $updFin->bindValue(':dp', $dataPgto);
             $updFin->bindValue(':forma', $forma, $forma !== null ? PDO::PARAM_STR : PDO::PARAM_NULL);
             $updFin->bindValue(':obs', $obs, $obs !== null ? PDO::PARAM_STR : PDO::PARAM_NULL);
