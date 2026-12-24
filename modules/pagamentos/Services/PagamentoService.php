@@ -79,18 +79,14 @@ final class PagamentoService
         $pdo->beginTransaction();
         try {
             $finStmt = $pdo->prepare("
-                INSERT INTO financeiro_contabil (tipo, descricao, categoria, valor, data_lancamento, status, cliente_id)
-                VALUES ('receita', :descricao, :categoria, :valor, :data_lancamento, 'pendente', :cliente_id)
+                INSERT INTO financeiro_contabil (tipo, descricao, valor, data_vencimento, data_pagamento, status, cliente_fornecedor_id, ticket_id)
+                VALUES ('receita', :descricao, :valor, :data_vencimento, NULL, 'pendente', :cliente_fornecedor_id, NULL)
             ");
-            $categoria = $origemTipo === 'os'
-                ? 'Assistência Técnica (OS)'
-                : ($origemTipo === 'marketing_mensalidade' ? 'Marketing Digital' : 'Serviços / Cobrança');
 
-            $finStmt->bindValue(':descricao', '[Mercado Pago] ' . $descricao);
-            $finStmt->bindValue(':categoria', $categoria);
+            $finStmt->bindValue(':descricao', mb_substr('[Mercado Pago] ' . $descricao, 0, 255));
             $finStmt->bindValue(':valor', number_format($valor, 2, '.', ''));
-            $finStmt->bindValue(':data_lancamento', $vencimento);
-            $finStmt->bindValue(':cliente_id', $clienteId, PDO::PARAM_INT);
+            $finStmt->bindValue(':data_vencimento', $vencimento);
+            $finStmt->bindValue(':cliente_fornecedor_id', $clienteId, PDO::PARAM_INT);
             $finStmt->execute();
             $financeiroId = (int)$pdo->lastInsertId();
 
@@ -548,7 +544,7 @@ final class PagamentoService
     private function efetuarBaixaRelacionada(PDO $pdo, array $cobranca): void
     {
         if (!empty($cobranca['financeiro_contabil_id'])) {
-            $updFin = $pdo->prepare("UPDATE financeiro_contabil SET status = 'pago' WHERE id = :fid");
+            $updFin = $pdo->prepare("UPDATE financeiro_contabil SET status = 'pago', data_pagamento = CURDATE() WHERE id = :fid");
             $updFin->bindValue(':fid', (int)$cobranca['financeiro_contabil_id'], PDO::PARAM_INT);
             $updFin->execute();
         }
