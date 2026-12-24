@@ -158,16 +158,19 @@ $ambiente = $config['ambiente'] ?? 'sandbox';
         </div>
 
         <!-- Ações -->
-        <div class="border-t border-gray-100 pt-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div class="flex items-center gap-3">
-                <button type="button" id="btn-test-connection" class="px-4 py-2 rounded-lg border border-corpBlue-600 text-corpBlue-700 hover:bg-corpBlue-50 text-sm font-semibold">
-                    <i class="fas fa-plug mr-1"></i> Testar Conexão API
+        <div class="border-t border-gray-100 pt-5 space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                    <button type="button" id="btn-test-connection" class="px-4 py-2 rounded-lg border border-corpBlue-600 text-corpBlue-700 hover:bg-corpBlue-50 text-sm font-semibold">
+                        <i class="fas fa-stethoscope mr-1"></i> Testar Conexão &amp; Diagnosticar Credenciais
+                    </button>
+                    <span id="test-connection-status" class="text-xs text-gray-500"></span>
+                </div>
+                <button type="submit" class="px-6 py-2.5 rounded-lg bg-corpBlue-600 hover:bg-corpBlue-700 text-white text-sm font-bold shadow">
+                    <i class="fas fa-save mr-1"></i> Salvar Configurações com Criptografia
                 </button>
-                <span id="test-connection-status" class="text-xs text-gray-500"></span>
             </div>
-            <button type="submit" class="px-6 py-2.5 rounded-lg bg-corpBlue-600 hover:bg-corpBlue-700 text-white text-sm font-bold shadow">
-                <i class="fas fa-save mr-1"></i> Salvar Configurações com Criptografia
-            </button>
+            <div id="test-diagnostic-panel" class="hidden rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-2 text-xs"></div>
         </div>
     </form>
 
@@ -230,11 +233,16 @@ $ambiente = $config['ambiente'] ?? 'sandbox';
 
     const testBtn = document.getElementById('btn-test-connection');
     const statusEl = document.getElementById('test-connection-status');
+    const diagPanel = document.getElementById('test-diagnostic-panel');
     if (testBtn && statusEl) {
         testBtn.addEventListener('click', async function() {
             testBtn.disabled = true;
             statusEl.className = 'text-xs text-gray-600';
-            statusEl.textContent = 'Validando credenciais na API do Mercado Pago...';
+            statusEl.textContent = 'Executando diagnóstico completo na API do Mercado Pago...';
+            if (diagPanel) {
+                diagPanel.innerHTML = '';
+                diagPanel.classList.add('hidden');
+            }
 
             try {
                 const resp = await fetch('<?= BASE_URL ?>/m/pagamentos/testarConexao', {
@@ -246,9 +254,41 @@ $ambiente = $config['ambiente'] ?? 'sandbox';
                     }
                 });
                 const json = await resp.json();
-                if (resp.ok && json.success) {
-                    statusEl.className = 'text-xs font-semibold text-green-700';
-                    statusEl.textContent = json.data.message || 'Conexão validada com sucesso!';
+                if (resp.ok && json.success && json.data) {
+                    const hasWarnings = Array.isArray(json.data.warnings) && json.data.warnings.length > 0;
+                    statusEl.className = hasWarnings ? 'text-xs font-semibold text-amber-700' : 'text-xs font-semibold text-green-700';
+                    statusEl.textContent = json.data.message || 'Conexão validada!';
+
+                    if (diagPanel) {
+                        const checks = Array.isArray(json.data.checks) ? json.data.checks : [];
+                        const warnings = Array.isArray(json.data.warnings) ? json.data.warnings : [];
+                        diagPanel.innerHTML = '';
+
+                        checks.forEach(function(c) {
+                            const row = document.createElement('div');
+                            row.className = 'flex items-start gap-2';
+                            const badge = document.createElement('span');
+                            badge.className = c.ok
+                                ? 'px-1.5 py-0.5 rounded bg-green-100 text-green-800 font-bold shrink-0'
+                                : 'px-1.5 py-0.5 rounded bg-red-100 text-red-800 font-bold shrink-0';
+                            badge.textContent = c.ok ? 'OK' : 'ERRO';
+                            const text = document.createElement('span');
+                            text.className = 'text-slate-700';
+                            text.textContent = c.item + ': ' + c.detail;
+                            row.appendChild(badge);
+                            row.appendChild(text);
+                            diagPanel.appendChild(row);
+                        });
+
+                        warnings.forEach(function(w) {
+                            const box = document.createElement('div');
+                            box.className = 'mt-2 p-3 rounded-lg bg-amber-100 border border-amber-300 text-amber-950 font-medium leading-relaxed';
+                            box.textContent = w;
+                            diagPanel.appendChild(box);
+                        });
+
+                        diagPanel.classList.remove('hidden');
+                    }
                 } else {
                     statusEl.className = 'text-xs font-semibold text-red-700';
                     statusEl.textContent = json.message || 'Falha ao validar conexão.';

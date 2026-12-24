@@ -293,6 +293,10 @@ final class PagamentosController extends ModuleController
         $accessToken = trim((string)($_POST['access_token'] ?? ''));
         $webhookSecret = trim((string)($_POST['webhook_secret'] ?? ''));
 
+        $currentSafe = $this->configRepo->getSafeConfig();
+        $effectivePk = $publicKey !== '' ? $publicKey : (string)($currentSafe['public_key'] ?? '');
+        $effectiveAtRef = $accessToken !== '' ? $accessToken : (string)($currentSafe['access_token_mask'] ?? '');
+
         // Validações básicas de formato conforme padrão Mercado Pago Developers
         if ($publicKey !== '' && !preg_match('/^(TEST|APP_USR)-[A-Za-z0-9\-_]{10,}$/', $publicKey)) {
             $this->flash('error', 'Formato de Public Key inválido. Deve iniciar com TEST- (Sandbox) ou APP_USR- (Produção).');
@@ -302,13 +306,21 @@ final class PagamentosController extends ModuleController
             $this->flash('error', 'Formato de Access Token inválido. Deve iniciar com TEST- (Sandbox) ou APP_USR- (Produção).');
             $this->redirect('/m/pagamentos/configuracoes');
         }
-        if ($ambiente === 'production' && $publicKey !== '' && str_starts_with($publicKey, 'TEST-')) {
-            $this->flash('error', 'Você selecionou o ambiente Produção, mas informou uma Public Key de teste (TEST-).');
+        if ($ambiente === 'production' && str_starts_with($effectivePk, 'TEST-')) {
+            $this->flash('error', 'Ambiente Produção exige Public Key de produção (APP_USR-).');
             $this->redirect('/m/pagamentos/configuracoes');
         }
-        if ($ambiente === 'production' && $accessToken !== '' && str_starts_with($accessToken, 'TEST-')) {
-            $this->flash('error', 'Você selecionou o ambiente Produção, mas informou um Access Token de teste (TEST-).');
+        if ($ambiente === 'production' && str_starts_with($effectiveAtRef, 'TEST-')) {
+            $this->flash('error', 'Ambiente Produção exige Access Token de produção (APP_USR-). Informe o Access Token de produção.');
             $this->redirect('/m/pagamentos/configuracoes');
+        }
+        if ($effectivePk !== '' && $effectiveAtRef !== '') {
+            $pkIsTest = str_starts_with($effectivePk, 'TEST-');
+            $atIsTest = str_starts_with($effectiveAtRef, 'TEST-');
+            if ($pkIsTest !== $atIsTest) {
+                $this->flash('error', 'Não é permitido misturar chaves de ambientes diferentes: Public Key e Access Token devem ambos iniciar com TEST- ou ambos com APP_USR-. Informe o par completo.');
+                $this->redirect('/m/pagamentos/configuracoes');
+            }
         }
 
         try {
