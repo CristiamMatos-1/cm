@@ -237,4 +237,97 @@ final class VendasService
         $stmt->bindValue(':id', $vendaId, PDO::PARAM_INT);
         $stmt->execute();
     }
+
+    public function atualizarVenda(int $vendaId, array $input): void
+    {
+        $venda = $this->repo->findById($vendaId);
+        if (!$venda) {
+            throw new RuntimeException('Venda não encontrada.');
+        }
+        if (in_array($venda['status'], ['paga', 'entregue'], true)) {
+            throw new RuntimeException('Vendas já pagas ou entregues não podem ser editadas.');
+        }
+
+        $itensInput = $input['itens'] ?? [];
+        $itensValidos = [];
+        $subtotal = 0.0;
+        foreach ((array)$itensInput as $it) {
+            $desc = trim((string)($it['descricao'] ?? ''));
+            $qtd = max(0.01, (float)str_replace(',', '.', (string)($it['quantidade'] ?? 1)));
+            $unit = max(0.0, (float)str_replace(',', '.', (string)($it['valor_unitario'] ?? 0)));
+            if ($desc === '') {
+                continue;
+            }
+            $sub = round($qtd * $unit, 2);
+            $subtotal += $sub;
+            $itensValidos[] = [
+                'catalogo_item_id' => !empty($it['catalogo_item_id']) ? (int)$it['catalogo_item_id'] : null,
+                'tipo'             => ($it['tipo'] ?? 'produto') === 'servico' ? 'servico' : 'produto',
+                'descricao'        => $desc,
+                'unidade'          => strtoupper(substr(trim((string)($it['unidade'] ?? 'UN')), 0, 20)) ?: 'UN',
+                'quantidade'       => $qtd,
+                'valor_unitario'   => $unit,
+                'subtotal'         => $sub,
+            ];
+        }
+        if (empty($itensValidos) || $subtotal <= 0) {
+            throw new RuntimeException('Informe pelo menos um item válido com valor maior que zero.');
+        }
+
+        $desconto = max(0.0, (float)str_replace(',', '.', (string)($input['valor_desconto'] ?? 0)));
+        $total = max(0.01, round($subtotal - $desconto, 2));
+        $obs = trim((string)($input['observacoes'] ?? ''));
+        $forma = trim((string)($input['forma_pagamento'] ?? ''));
+        $clienteId = (int)($input['cliente_id'] ?? $venda['cliente_id']);
+
+        $pdo = Database::connection();
+        $pdo->beginTransaction();
+        try {
+            $stmt = $pdo->prepare("
+                UPDATE vendas SET
+                    cliente_id = :cliente_id,
+                    valor_subtotal = :subtotal,
+                    valor_desconto = :desconto,
+                    valor_total = :total,
+                    forma_pagamento = :forma,
+                    observacoes = :obs
+                WHERE id = :id
+            ");
+            $stmt->bindValue(':cliente_id', $clienteId, PDO::PARAM_INT);
+            $stmt->bindValue(':subtotal', number_format($subtotal, 2, '.', ''));
+            $stmt->bindValue(':desconto', number_format($desconto, 2, '.', ''));
+            $stmt->bindValue(':total', number_format($total, 2, '.', ''));
+            $stmt->bindValue(':forma', $forma !== '' ? $forma : null);
+            $stmt->bindValue(':obs', $obs !== '' ? $obs : null);
+            $stmt->bindValue(':id', $vendaId, PDO::PARAM_INT);
+            $stmt->execute();
+
+            $del = $pdo->prepare('DELETE FROM venda_itens WHERE venda_id = :vid');
+            $del->bindValue(':vid', $vendaId, PDO::PARAM_INT);
+            $del->execute();
+
+            $itStmt = $pdo->prepare("
+                INSERT INTO venda_itens (venda_id, catalogo_item_id, tipo, descricao, unidade, quantidade, valor_unitario, subtotal)
+                VALUES (:vid, :cid, :tipo, :desc, :un, :qtd, :unit, :sub)
+            ");
+            foreach ($itensValidos as $it) {
+                $itStmt->bindValue(':vid', $vendaId, PDO::PARAM_INT);
+                $itStmt->bindValue(':cid', $it['catalogo_item_id'], $it['catalogo_item_id'] === null ? PDO::PARAM_NULL : PDO::PARAM_INT);
+                $itStmt->bindValue(':tipo', $it['tipo']);
+                $itStmt->bindValue(':desc', $it['descricao']);
+                $itStmt->bindValue(':un', $it['unidade']);
+                $itStmt->bindValue(':qtd', number_format($it['quantidade'], 2, '.', ''));
+                $itStmt->bindValue(':unit', number_format($it['valor_unitario'], 2, '.', ''));
+                $itStmt->bindValue(':sub', number_format($it['subtotal'], 2, '.', ''));
+                $itStmt->execute();
+            }
+
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
 }

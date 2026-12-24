@@ -90,12 +90,18 @@ $badgeMap = [
                                 <?= Security::esc($statusLabels[$p['status']] ?? $p['status']) ?>
                             </span>
                         </td>
-                        <td class="px-5 py-4 text-right text-sm font-medium whitespace-nowrap space-x-3">
-                            <a href="<?= BASE_URL ?>/m/marketing/ver/<?= (int)$p['id'] ?>" class="text-corpBlue-600 hover:text-corpBlue-800">
+                        <td class="px-5 py-4 text-right text-sm font-medium whitespace-nowrap space-x-2">
+                            <a href="<?= BASE_URL ?>/m/marketing/ver/<?= (int)$p['id'] ?>" class="px-2.5 py-1 rounded bg-corpBlue-50 text-corpBlue-700 hover:bg-corpBlue-100 text-xs font-semibold">
                                 <i class="fas fa-eye mr-1"></i> <?= !$isAdmin && in_array($p['status'], ['proposta', 'ajuste_solicitado'], true) ? 'Ler e Autorizar' : 'Abrir' ?>
                             </a>
+                            <a href="<?= BASE_URL ?>/m/marketing/imprimir/<?= (int)$p['id'] ?>" target="_blank" class="px-2 py-1 rounded bg-gray-100 text-gray-700 hover:bg-gray-200 text-xs font-semibold" title="Imprimir A4">
+                                <i class="fas fa-print"></i>
+                            </a>
+                            <a href="<?= BASE_URL ?>/m/marketing/pdf/<?= (int)$p['id'] ?>" class="px-2 py-1 rounded bg-red-50 text-red-600 hover:bg-red-100 text-xs font-semibold" title="Baixar PDF">
+                                <i class="fas fa-file-pdf"></i>
+                            </a>
                             <?php if ($isAdmin): ?>
-                                <a href="<?= BASE_URL ?>/m/marketing/editar/<?= (int)$p['id'] ?>" class="text-gray-500 hover:text-gray-800" title="Editar proposta">
+                                <a href="<?= BASE_URL ?>/m/marketing/editar/<?= (int)$p['id'] ?>" class="px-2 py-1 rounded bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-xs font-semibold" title="Editar proposta">
                                     <i class="fas fa-edit"></i>
                                 </a>
                             <?php endif; ?>

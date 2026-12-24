@@ -22,14 +22,15 @@
             <table class="min-w-full divide-y divide-gray-200">
                 <thead class="bg-white">
                     <tr>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Cliente</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Valor</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Validade</th>
+                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Cliente</th>
+                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Valor</th>
+                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Validade</th>
+                        <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">Ações</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-gray-200">
                     <?php if (empty($contratos)): ?>
-                        <tr><td colspan="3" class="px-6 py-4 text-center text-gray-500">Nenhum contrato cadastrado.</td></tr>
+                        <tr><td colspan="4" class="px-6 py-4 text-center text-gray-500">Nenhum contrato cadastrado.</td></tr>
                     <?php else: ?>
                         <?php foreach ($contratos as $c): ?>
                         <tr>

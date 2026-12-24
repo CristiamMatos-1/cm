@@ -171,6 +171,90 @@ final class VendasController extends ModuleController
         $this->redirect('/m/vendas/ver/' . (int)$id);
     }
 
+    public function editar(string $id): void
+    {
+        AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN, AuthMiddleware::ROLE_TECNICO]);
+        $venda = $this->repo->findById((int)$id);
+        if (!$venda) {
+            $this->flash('error', 'Venda não encontrada.');
+            $this->redirect('/m/vendas');
+        }
+        if (in_array($venda['status'], ['paga', 'entregue'], true)) {
+            $this->flash('warning', 'Vendas já pagas ou entregues não podem ser editadas.');
+            $this->redirect('/m/vendas/ver/' . (int)$id);
+        }
+        $this->renderModuleView('nova', [
+            'title'      => 'Editar Venda ' . $venda['codigo_venda'],
+            'clientes'   => $this->repo->listClientesAtivos(),
+            'catalogo'   => $this->catalogoRepo->listAll(null, true),
+            'prefillCli' => (int)$venda['cliente_id'],
+            'venda'      => $venda,
+            'vendaItens' => $this->repo->getItens((int)$venda['id']),
+        ]);
+    }
+
+    public function atualizar(string $id): void
+    {
+        AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN, AuthMiddleware::ROLE_TECNICO]);
+        $this->requirePost();
+
+        try {
+            $itens = [];
+            $descs = (array)($_POST['item_descricao'] ?? []);
+            $tipos = (array)($_POST['item_tipo'] ?? []);
+            $cids = (array)($_POST['item_catalogo_id'] ?? []);
+            $uns = (array)($_POST['item_unidade'] ?? []);
+            $qtds = (array)($_POST['item_quantidade'] ?? []);
+            $vals = (array)($_POST['item_valor'] ?? []);
+
+            foreach ($descs as $i => $desc) {
+                $itens[] = [
+                    'catalogo_item_id' => $cids[$i] ?? null,
+                    'tipo'             => $tipos[$i] ?? 'produto',
+                    'descricao'        => $desc,
+                    'unidade'          => $uns[$i] ?? 'UN',
+                    'quantidade'       => $qtds[$i] ?? 1,
+                    'valor_unitario'   => $vals[$i] ?? 0,
+                ];
+            }
+
+            $this->service->atualizarVenda((int)$id, [
+                'cliente_id'      => (int)($_POST['cliente_id'] ?? 0),
+                'valor_desconto'  => $_POST['valor_desconto'] ?? 0,
+                'forma_pagamento' => Security::sanitizeInput($_POST['forma_pagamento'] ?? ''),
+                'observacoes'     => Security::sanitizeInput($_POST['observacoes'] ?? ''),
+                'itens'           => $itens,
+            ]);
+
+            $this->flash('success', 'Venda atualizada com sucesso!');
+            $this->redirect('/m/vendas/ver/' . (int)$id);
+        } catch (Throwable $e) {
+            $this->flash('error', 'Erro ao atualizar venda: ' . $e->getMessage());
+            $this->redirect('/m/vendas/editar/' . (int)$id);
+        }
+    }
+
+    public function excluir(string $id): void
+    {
+        AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN]);
+        $this->requirePost();
+        $venda = $this->repo->findById((int)$id);
+        if (!$venda) {
+            $this->flash('error', 'Venda não encontrada.');
+            $this->redirect('/m/vendas');
+        }
+        if (in_array($venda['status'], ['paga', 'entregue'], true)) {
+            $this->flash('error', 'Vendas já pagas ou entregues não podem ser excluídas.');
+            $this->redirect('/m/vendas');
+        }
+        if ($this->repo->delete((int)$id)) {
+            $this->flash('success', 'Venda ' . $venda['codigo_venda'] . ' excluída com sucesso.');
+        } else {
+            $this->flash('error', 'Não foi possível excluir a venda.');
+        }
+        $this->redirect('/m/vendas');
+    }
+
     // =========================================================================
     // IMPRESSÃO A4 & PDF TIMBRADO OFICIAL DEVSOLUTIO
     // =========================================================================
@@ -270,10 +354,16 @@ final class VendasController extends ModuleController
     {
         AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN, AuthMiddleware::ROLE_TECNICO]);
         $tipo = $_GET['tipo'] ?? null;
+        $editItem = null;
+        if (!empty($_GET['editar'])) {
+            $editItem = $this->catalogoRepo->findById((int)$_GET['editar']);
+        }
         $this->renderModuleView('catalogo', [
-            'title' => 'Catálogo Incrementável (Produtos e Serviços)',
-            'itens' => $this->catalogoRepo->listAll($tipo, false),
-            'tipo'  => $tipo,
+            'title'    => 'Catálogo Incrementável (Produtos e Serviços)',
+            'itens'    => $this->catalogoRepo->listAll($tipo, false),
+            'tipo'     => $tipo,
+            'editItem' => $editItem,
+            'isAdmin'  => AuthMiddleware::isAdmin(),
         ]);
     }
 
@@ -289,7 +379,7 @@ final class VendasController extends ModuleController
             'nome'              => Security::sanitizeInput($_POST['nome'] ?? ''),
             'categoria'         => Security::sanitizeInput($_POST['categoria'] ?? 'Geral'),
             'descricao_tecnica' => Security::sanitizeInput($_POST['descricao_tecnica'] ?? ''),
-            'preco_padrao'      => (float)str_replace(',', '.', (string)($_POST['preco_padrao'] ?? 0)),
+            'preco_padrao'      => Security::parseMoney($_POST['preco_padrao'] ?? '0'),
             'unidade'           => Security::sanitizeInput($_POST['unidade'] ?? 'UN'),
             'controla_estoque'  => !empty($_POST['controla_estoque']) ? 1 : 0,
             'estoque_atual'     => (int)($_POST['estoque_atual'] ?? 0),
@@ -301,6 +391,8 @@ final class VendasController extends ModuleController
         }
 
         if ($id > 0) {
+            $existing = $this->catalogoRepo->findById($id);
+            $data['ativo'] = $existing ? (int)$existing['ativo'] : 1;
             $this->catalogoRepo->update($id, $data);
             $this->flash('success', 'Item atualizado no catálogo.');
         } else {
@@ -316,6 +408,18 @@ final class VendasController extends ModuleController
         $this->requirePost();
         $this->catalogoRepo->toggleActive((int)$id);
         $this->flash('success', 'Status do item alterado.');
+        $this->redirect('/m/vendas/catalogo');
+    }
+
+    public function excluirItemCatalogo(string $id): void
+    {
+        AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN]);
+        $this->requirePost();
+        if ($this->catalogoRepo->delete((int)$id)) {
+            $this->flash('success', 'Item removido do catálogo.');
+        } else {
+            $this->flash('error', 'Item não encontrado.');
+        }
         $this->redirect('/m/vendas/catalogo');
     }
 

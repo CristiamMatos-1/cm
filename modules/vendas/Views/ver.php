@@ -11,6 +11,11 @@ $isPaid = in_array($venda['status'] ?? '', ['paga', 'entregue'], true);
             <p class="text-sm text-gray-500">Cliente: <strong><?= Security::esc($venda['cliente_nome']) ?></strong> · <?= UI::date($venda['created_at'], true) ?></p>
         </div>
         <div class="flex flex-wrap gap-2">
+            <?php if (!empty($isAdmin) && !$isPaid): ?>
+            <a href="<?= BASE_URL ?>/m/vendas/editar/<?= (int)$venda['id'] ?>" class="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow">
+                <i class="fas fa-edit mr-1"></i> Editar Venda
+            </a>
+            <?php endif; ?>
             <a href="<?= BASE_URL ?>/m/vendas/imprimir/<?= (int)$venda['id'] ?>" target="_blank" class="px-3.5 py-2 rounded-lg bg-corpBlue-600 hover:bg-corpBlue-700 text-white text-xs font-bold shadow">
                 <i class="fas fa-print mr-1"></i> Imprimir (A4 Timbrado)
             </a>

@@ -36,19 +36,29 @@ $enderecoPartes = array_filter([
     </div>
 
     <!-- Informações Pertinentes ao Cliente (Uso Externo definido pela DevSolutio) -->
-    <div class="bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 rounded-xl shadow-sm p-6">
-        <div class="flex items-center gap-3 mb-4">
-            <div class="w-10 h-10 rounded-full bg-blue-600 text-white flex items-center justify-center shadow-sm">
-                <i class="fas fa-key"></i>
+    <div class="bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 rounded-xl shadow-sm p-5 sm:p-6 min-w-0">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+            <div class="flex items-start sm:items-center gap-3 min-w-0">
+                <div class="w-10 h-10 shrink-0 rounded-full bg-blue-600 text-white flex items-center justify-center shadow-sm">
+                    <i class="fas fa-key"></i>
+                </div>
+                <div class="min-w-0">
+                    <h3 class="text-base sm:text-lg font-bold text-blue-950 leading-snug">Informações, Senhas e Controles de Acesso</h3>
+                    <p class="text-xs text-blue-700">Dados confidenciais compartilhados, credenciais de acesso, orientações e avisos da equipe DevSolutio.</p>
+                </div>
             </div>
-            <div>
-                <h3 class="text-lg font-bold text-blue-950">Informações, Senhas e Controles de Acesso</h3>
-                <p class="text-xs text-blue-700">Dados confidenciais compartilhados, credenciais de acesso, orientações e avisos da equipe DevSolutio.</p>
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
+                <a href="<?= BASE_URL ?>/client/imprimirInformacoes" target="_blank" class="inline-flex items-center px-3 py-1.5 rounded-lg bg-corpBlue-600 hover:bg-corpBlue-700 text-white text-xs font-semibold shadow-sm whitespace-nowrap">
+                    <i class="fas fa-print mr-1.5"></i> Imprimir (A4)
+                </a>
+                <a href="<?= BASE_URL ?>/client/pdfInformacoes" class="inline-flex items-center px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold shadow-sm whitespace-nowrap">
+                    <i class="fas fa-file-pdf mr-1.5"></i> Baixar em PDF
+                </a>
             </div>
         </div>
 
         <?php if ($informacoesCliente !== ''): ?>
-            <div class="bg-white border border-blue-100 rounded-lg p-5 text-sm text-gray-800 leading-relaxed shadow-sm rich-content"><?= Security::renderRichHtml($informacoesCliente) ?></div>
+            <div class="bg-white border border-blue-100 rounded-lg p-4 sm:p-5 text-sm text-gray-800 leading-relaxed shadow-sm rich-content max-w-full overflow-x-auto"><?= Security::renderRichHtml($informacoesCliente) ?></div>
         <?php else: ?>
             <div class="bg-white/80 border border-dashed border-blue-200 rounded-lg p-5 text-sm text-gray-500 text-center">
                 <i class="fas fa-info-circle text-blue-400 mr-1"></i>

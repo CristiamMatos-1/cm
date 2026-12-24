@@ -185,6 +185,26 @@ $inputClass = 'w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:
             <p class="text-sm text-gray-500 mb-4">Nenhum item detalhado. Use o formulário abaixo para discriminar peças, mão de obra e serviços; o total será calculado automaticamente.</p>
         <?php endif; ?>
 
+        <?php if (!empty($catalogo) && $editavel): ?>
+        <div class="mb-4 p-3 rounded-lg bg-slate-50 border border-slate-200 flex flex-col sm:flex-row items-stretch sm:items-center gap-2 text-xs">
+            <span class="font-semibold text-slate-700 whitespace-nowrap"><i class="fas fa-boxes mr-1 text-corpBlue-600"></i> Preencher do Catálogo:</span>
+            <select id="edit-orc-cat-picker" class="flex-1 px-2.5 py-1.5 border border-gray-300 rounded-lg bg-white text-xs">
+                <option value="">Escolha um produto/serviço cadastrado...</option>
+                <?php foreach ($catalogo as $ci): ?>
+                    <option value="<?= (int)$ci['id'] ?>"
+                            data-tipo="<?= $ci['tipo'] === 'servico' ? 'servico' : 'peca' ?>"
+                            data-nome="<?= Security::esc($ci['nome']) ?>"
+                            data-preco="<?= number_format((float)$ci['preco_padrao'], 2, ',', '.') ?>">
+                        [<?= $ci['tipo'] === 'servico' ? 'SERVIÇO' : 'PRODUTO' ?>] <?= Security::esc($ci['nome']) ?> — <?= UI::money($ci['preco_padrao']) ?>
+                    </option>
+                <?php endforeach; ?>
+            </select>
+            <button type="button" onclick="(function(){var s=document.getElementById('edit-orc-cat-picker');var o=s.options[s.selectedIndex];if(!o||!o.value)return;document.getElementById('item_tipo').value=o.dataset.tipo||'servico';document.getElementById('item_descricao').value=o.dataset.nome||'';document.getElementById('item_valor').value=o.dataset.preco||'0,00';})();" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-semibold whitespace-nowrap">
+                Preencher Campos
+            </button>
+        </div>
+        <?php endif; ?>
+
         <form action="<?= BASE_URL ?>/admin/adicionarItemOrcamento" method="POST">
             <input type="hidden" name="csrf_token" value="<?= Security::esc($csrf_token) ?>">
             <input type="hidden" name="budget_id" value="<?= (int)$orcamento['id'] ?>">

@@ -115,7 +115,7 @@ class ClientController extends Controller {
 
         $userModel = new UserModel();
         $user = $userModel->getUserById($userId);
-        if (!$user || !Security::verifyPassword($senhaAtual, (string)$user['senha_hash'])) {
+        if (!$user || !password_verify($senhaAtual, (string)($user['senha'] ?? ''))) {
             $this->flash('error', 'Senha atual incorreta.');
             $this->redirect('/client/perfil');
         }
@@ -163,12 +163,12 @@ class ClientController extends Controller {
         }
 
         $clienteId = $this->ownerClientId();
-        $nome = Security::sanitizeInput($_POST['nome'] ?? '');
-        $cpfRaw = Security::sanitizeInput($_POST['cpf_cnpj'] ?? '');
-        $email = Security::sanitizeInput($_POST['email'] ?? '');
-        $telefone = Security::sanitizeInput($_POST['telefone'] ?? '');
+        $nome = Security::sanitizeInput($_POST['sub_nome'] ?? ($_POST['nome'] ?? ''));
+        $cpfRaw = Security::sanitizeInput($_POST['sub_cpf'] ?? ($_POST['cpf_cnpj'] ?? ''));
+        $email = Security::sanitizeInput($_POST['sub_email'] ?? ($_POST['email'] ?? ''));
+        $telefone = Security::sanitizeInput($_POST['sub_telefone'] ?? ($_POST['telefone'] ?? ''));
         $cargo = Security::sanitizeInput($_POST['cargo'] ?? '');
-        $senha = (string)($_POST['senha'] ?? '');
+        $senha = (string)($_POST['sub_senha'] ?? ($_POST['senha'] ?? ''));
 
         if ($nome === '' || ($cpfRaw === '' && $email === '')) {
             $this->flash('error', 'Informe nome e CPF ou e-mail do funcionário.');
@@ -176,7 +176,11 @@ class ClientController extends Controller {
         }
 
         $cpfDigits = DocumentValidator::onlyDigits($cpfRaw);
-        $cpfFormatted = $cpfDigits !== '' ? DocumentValidator::format($cpfDigits) : ('SUB-' . bin2hex(random_bytes(4)));
+        if ($cpfDigits !== '' && !DocumentValidator::isValidCpf($cpfDigits)) {
+            $this->flash('error', 'O CPF informado para o funcionário é inválido.');
+            $this->redirect('/client/equipe');
+        }
+        $cpfFormatted = $cpfDigits !== '' ? DocumentValidator::formatCpfCnpj($cpfDigits) : ('SUB-' . bin2hex(random_bytes(4)));
         if ($senha === '') {
             $senha = $cpfDigits !== '' ? $cpfDigits : '123456';
         }
@@ -191,38 +195,41 @@ class ClientController extends Controller {
             $this->redirect('/client/equipe');
         }
 
-        $allowedPerms = ['abrir_chamados', 'acompanhar_os', 'aprovar_orcamentos', 'ver_financeiro', 'gerir_patrimonio'];
+        $allowedPerms = ['abrir_chamados', 'ver_os', 'aprovar_orcamentos', 'ver_financeiro', 'gerenciar_patrimonio', 'ver_projetos'];
+        $rawPerms = (array)($_POST['sub_permissoes'] ?? ($_POST['permissoes'] ?? []));
         $perms = [];
-        foreach ((array)($_POST['permissoes'] ?? []) as $p) {
+        foreach ($rawPerms as $p) {
             if (in_array($p, $allowedPerms, true)) {
                 $perms[] = $p;
             }
         }
         if (empty($perms)) {
-            $perms = ['abrir_chamados', 'acompanhar_os'];
+            $perms = ['abrir_chamados', 'ver_os'];
         }
 
         $subId = $userModel->createSubaccount($clienteId, [
-            'nome'       => $nome,
-            'cpf_cnpj'   => $cpfFormatted,
-            'email'      => $email,
-            'telefone'   => $telefone,
-            'cargo'      => $cargo,
-            'senha_hash' => Security::hashPassword($senha),
-            'permissoes' => $perms,
+            'nome'               => $nome,
+            'cpf_cnpj'           => $cpfFormatted,
+            'email'              => $email,
+            'telefone'           => $telefone,
+            'cargo'              => $cargo,
+            'senha_hash'         => Security::hashPassword($senha),
+            'permissoes'         => $perms,
+            'forcar_troca_senha' => 1,
         ]);
 
         if ($subId) {
             AdminMirrorNotifier::notifyAdmin(
                 'Nova Subconta de Funcionário Criada — ' . $nome,
-                'Subconta CNPJ Cadastrada pelo Cliente',
                 [
                     'Empresa Cliente ID' => '#' . $clienteId,
                     'Funcionário'        => $nome,
                     'CPF'                => $cpfFormatted,
                     'E-mail'             => $email ?: '-',
                     'Permissões'         => implode(', ', $perms),
-                ]
+                ],
+                Env::appUrl('admin/editarCliente/' . $clienteId),
+                'Ver Empresa'
             );
             $this->flash('success', 'Funcionário cadastrado com sucesso! Ele já pode acessar o portal.');
         } else {
@@ -329,7 +336,6 @@ class ClientController extends Controller {
 
                 AdminMirrorNotifier::notifyAdmin(
                     'Orçamento #' . (int)$id . ' ' . ($acao === 'aprovar' ? 'APROVADO' : 'RECUSADO') . ' pelo Cliente',
-                    'Decisão de Orçamento no Portal do Cliente',
                     [
                         'Orçamento'      => '#' . (int)$id . ' — ' . ($orcAtual['titulo'] ?? ''),
                         'Cliente'        => $orcAtual['cliente_nome'] ?? ('Cliente #' . $ownerId),
@@ -339,6 +345,7 @@ class ClientController extends Controller {
                         'Cobrança MP ID' => $mpId ? '#' . $mpId : '-',
                     ],
                     Env::appUrl('admin/editarOrcamento/' . (int)$id),
+                    'Abrir Orçamento',
                     $acao === 'aprovar'
                 );
             }
@@ -392,6 +399,41 @@ class ClientController extends Controller {
             'Orcamento_' . (int)$id . '.pdf',
             'Proposta Comercial / Orçamento #' . (int)$id,
             'Emitido em ' . date('d/m/Y', strtotime((string)$budget['created_at'])) . ' · Cliente: ' . ($budget['cliente_nome'] ?? ''),
+            $body
+        );
+    }
+
+    public function imprimirInformacoes() {
+        $clienteId = $this->ownerClientId();
+        $cliente = (new UserModel())->getClientPublicProfile($clienteId);
+        if (!$cliente) {
+            http_response_code(404);
+            exit('Perfil não encontrado.');
+        }
+        $body = DocumentPrintService::buildInformacoesAcessoBody($cliente, (string)($cliente['informacoes_cliente'] ?? ''));
+        echo DocumentPrintService::renderDocumentHtml(
+            'Informações, Senhas e Controles de Acesso',
+            'Cliente: ' . ($cliente['nome'] ?? '') . ' · Emitido em ' . date('d/m/Y H:i'),
+            $body,
+            BASE_URL . '/client/pdfInformacoes',
+            false,
+            BASE_URL . '/client/perfil'
+        );
+        exit;
+    }
+
+    public function pdfInformacoes() {
+        $clienteId = $this->ownerClientId();
+        $cliente = (new UserModel())->getClientPublicProfile($clienteId);
+        if (!$cliente) {
+            http_response_code(404);
+            exit('Perfil não encontrado.');
+        }
+        $body = DocumentPrintService::buildInformacoesAcessoBody($cliente, (string)($cliente['informacoes_cliente'] ?? ''));
+        DocumentPrintService::streamPdf(
+            'Informacoes_Controles_Acesso_' . $clienteId . '.pdf',
+            'Informações, Senhas e Controles de Acesso',
+            'Cliente: ' . ($cliente['nome'] ?? '') . ' · Emitido em ' . date('d/m/Y H:i'),
             $body
         );
     }
@@ -490,13 +532,13 @@ class ClientController extends Controller {
                 });
                 AdminMirrorNotifier::notifyAdmin(
                     'Serviço do Chamado #' . (int)$id . ' Autorizado pelo Cliente',
-                    'Autorização de Serviço (Chamado)',
                     [
                         'Chamado' => '#' . (int)$id,
                         'Cliente' => $chamado['cliente_nome'] ?? '-',
                         'Valor'   => 'R$ ' . number_format((float)($chamado['valor_servico'] ?? 0), 2, ',', '.'),
                     ],
-                    Env::appUrl('admin/verChamado/' . (int)$id),
+                    Env::appUrl('admin/editarChamado/' . (int)$id),
+                    'Abrir Chamado',
                     true
                 );
                 $this->flash('success', 'Serviço autorizado com sucesso.');
@@ -532,6 +574,7 @@ class ClientController extends Controller {
             'cliente_id'        => $ownerId,
             'asset_id'          => $assetId,
             'aberto_por_user_id'=> (int)$_SESSION['user_id'],
+            'solicitante_nome'  => (string)($_SESSION['user_name'] ?? ''),
             'tipo_servico'      => Security::sanitizeInput($_POST['tipo_servico'] ?? ''),
             'descricao'         => Security::sanitizeInput($_POST['descricao'] ?? ''),
         ];
@@ -556,7 +599,6 @@ class ClientController extends Controller {
 
             AdminMirrorNotifier::notifyAdmin(
                 'Novo Chamado Aberto #' . $ticketId . ' — ' . ($_SESSION['user_name'] ?? 'Cliente'),
-                'Novo Chamado Aberto no Portal do Cliente',
                 [
                     'Chamado'       => '#' . $ticketId,
                     'Aberto Por'    => $_SESSION['user_name'] ?? '-',
@@ -564,7 +606,8 @@ class ClientController extends Controller {
                     'Patrimônio ID' => $assetId ? '#' . $assetId : 'Não vinculado',
                     'Descrição'     => mb_substr($dados['descricao'], 0, 300),
                 ],
-                Env::appUrl('admin/verChamado/' . (int)$ticketId)
+                Env::appUrl('admin/editarChamado/' . (int)$ticketId),
+                'Abrir Chamado'
             );
 
             $this->flash('success', 'Chamado #' . $ticketId . ' aberto com sucesso!');
@@ -671,13 +714,12 @@ class ClientController extends Controller {
         $pdo = Database::connection();
         $upd = $pdo->prepare("UPDATE avulso_services SET aprovado_em = COALESCE(aprovado_em, NOW()), pagar_depois = :pd, mp_pagamento_id = COALESCE(mp_pagamento_id, :mp) WHERE id = :id");
         $upd->bindValue(':pd', $modoPagamento === 'depois' ? 1 : 0, PDO::PARAM_INT);
-        $upd->bindValue(':mp', $mpId, PDO::PARAM_INT);
+        $upd->bindValue(':mp', $mpId, $mpId === null ? PDO::PARAM_NULL : PDO::PARAM_INT);
         $upd->bindValue(':id', (int)$id, PDO::PARAM_INT);
         $upd->execute();
 
         AdminMirrorNotifier::notifyAdmin(
             'Serviço Avulso #' . (int)$id . ' Aprovado pelo Cliente',
-            'Aprovação de Serviço Avulso',
             [
                 'Serviço'   => '#' . (int)$id,
                 'Cliente'   => $servico['cliente_nome'] ?? '-',
@@ -686,6 +728,7 @@ class ClientController extends Controller {
                 'Pagamento' => $modoPagamento === 'agora' ? 'Checkout Mercado Pago' : 'Pagar Depois',
             ],
             Env::appUrl('admin/servicosAvulsos'),
+            'Ver Serviços Avulsos',
             true
         );
 
@@ -848,7 +891,7 @@ class ClientController extends Controller {
 
     public function salvarPatrimonio() {
         $this->requirePost();
-        if (!AuthMiddleware::hasClientPermission('gerir_patrimonio')) {
+        if (!AuthMiddleware::hasClientPermission('gerenciar_patrimonio')) {
             $this->flash('error', 'Sua subconta não possui permissão para cadastrar patrimônio.');
             $this->redirect('/client/patrimonio');
         }

@@ -94,11 +94,14 @@ $badgeColors = [
                                 <?= Security::esc($statusLabels[$os['status']] ?? $os['status']) ?>
                             </span>
                         </td>
-                        <td class="px-6 py-4 text-right text-sm font-medium whitespace-nowrap space-x-3">
-                            <a href="<?= BASE_URL ?>/m/assistencia-tecnica/ver/<?= (int)$os['id'] ?>" class="text-corpBlue-600 hover:text-corpBlue-800">
+                        <td class="px-6 py-4 text-right text-sm font-medium whitespace-nowrap space-x-2">
+                            <a href="<?= BASE_URL ?>/m/assistencia-tecnica/ver/<?= (int)$os['id'] ?>" class="px-2.5 py-1 rounded bg-corpBlue-50 text-corpBlue-700 hover:bg-corpBlue-100 text-xs font-semibold">
                                 <i class="fas fa-wrench mr-1"></i> Abrir
                             </a>
-                            <a href="<?= BASE_URL ?>/m/assistencia-tecnica/relatorio/<?= (int)$os['id'] ?>" target="_blank" class="text-gray-600 hover:text-gray-900" title="Relatório Técnico">
+                            <a href="<?= BASE_URL ?>/m/assistencia-tecnica/relatorio/<?= (int)$os['id'] ?>" target="_blank" class="px-2 py-1 rounded bg-gray-100 text-gray-700 hover:bg-gray-200 text-xs font-semibold" title="Imprimir A4">
+                                <i class="fas fa-print"></i>
+                            </a>
+                            <a href="<?= BASE_URL ?>/m/assistencia-tecnica/relatorioPdf/<?= (int)$os['id'] ?>" class="px-2 py-1 rounded bg-red-50 text-red-600 hover:bg-red-100 text-xs font-semibold" title="Baixar PDF">
                                 <i class="fas fa-file-pdf"></i>
                             </a>
                         </td>

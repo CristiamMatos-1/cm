@@ -33,6 +33,7 @@ final class Bootstrap
                 'Modules\\AssistenciaTecnica\\'=> $rootPath . '/modules/assistencia-tecnica/',
                 'Modules\\Pagamentos\\'        => $rootPath . '/modules/pagamentos/',
                 'Modules\\AgenteNotificacoes\\'=> $rootPath . '/modules/agente-notificacoes/',
+                'Modules\\Vendas\\'            => $rootPath . '/modules/vendas/',
             ];
 
             foreach ($prefixes as $prefix => $baseDir) {

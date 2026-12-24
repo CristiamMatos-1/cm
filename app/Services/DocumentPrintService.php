@@ -18,10 +18,71 @@ use app\Helpers\Security;
  */
 final class DocumentPrintService
 {
+    public const DEFAULT_LETTERHEAD_RELATIVE = 'public/images/papel-timbrado.jpeg';
+
+    private static ?array $cachedLetterheadMeta = null;
     private static ?string $cachedLetterheadDataUri = null;
 
+    public static function clearLetterheadCache(): void
+    {
+        self::$cachedLetterheadMeta = null;
+        self::$cachedLetterheadDataUri = null;
+    }
+
     /**
-     * Retorna o Data URI base64 do papel timbrado oficial para uso no Dompdf e HTML offline.
+     * Resolve dinamicamente o arquivo de Papel Timbrado ativo:
+     * 1) Se o Admin enviou um papel timbrado personalizado (companies.papel_timbrado_url) e o arquivo existe, usa-o.
+     * 2) Caso contrário, mantém o arquivo padrão oficial da DevSolutio (public/images/papel-timbrado.jpeg).
+     *
+     * @return array{path:string, relative:string, is_custom:bool, mime:string, mtime:int}
+     */
+    public static function resolveLetterheadFile(): array
+    {
+        if (self::$cachedLetterheadMeta !== null) {
+            return self::$cachedLetterheadMeta;
+        }
+
+        $root = dirname(__DIR__, 2);
+        $defaultRel = self::DEFAULT_LETTERHEAD_RELATIVE;
+        $defaultPath = $root . '/' . $defaultRel;
+
+        try {
+            $pdo = \Config\Database::connection();
+            $val = $pdo->query("SELECT papel_timbrado_url FROM companies ORDER BY id ASC LIMIT 1")->fetchColumn();
+            if (is_string($val)) {
+                $rel = ltrim(str_replace('\\', '/', trim($val)), '/');
+                if ($rel !== '' && strpos($rel, '..') === false && preg_match('#^uploads/letterhead/[A-Za-z0-9_\-\.]+$#', $rel)) {
+                    $abs = $root . '/' . $rel;
+                    if (is_file($abs) && is_readable($abs)) {
+                        $ext = strtolower(pathinfo($abs, PATHINFO_EXTENSION));
+                        $mime = ($ext === 'png') ? 'image/png' : 'image/jpeg';
+                        self::$cachedLetterheadMeta = [
+                            'path'      => $abs,
+                            'relative'  => $rel,
+                            'is_custom' => true,
+                            'mime'      => $mime,
+                            'mtime'     => (int)@filemtime($abs),
+                        ];
+                        return self::$cachedLetterheadMeta;
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            // Fallback silencioso para o papel timbrado padrão
+        }
+
+        self::$cachedLetterheadMeta = [
+            'path'      => $defaultPath,
+            'relative'  => $defaultRel,
+            'is_custom' => false,
+            'mime'      => 'image/jpeg',
+            'mtime'     => is_file($defaultPath) ? (int)@filemtime($defaultPath) : 0,
+        ];
+        return self::$cachedLetterheadMeta;
+    }
+
+    /**
+     * Retorna o Data URI base64 do papel timbrado ativo para uso no Dompdf e HTML offline.
      */
     public static function letterheadDataUri(): string
     {
@@ -29,11 +90,23 @@ final class DocumentPrintService
             return self::$cachedLetterheadDataUri;
         }
 
-        $path = dirname(__DIR__, 2) . '/public/images/papel-timbrado.jpeg';
+        $meta = self::resolveLetterheadFile();
+        $path = $meta['path'];
         if (is_file($path) && is_readable($path)) {
             $bytes = file_get_contents($path);
             if ($bytes !== false && $bytes !== '') {
-                self::$cachedLetterheadDataUri = 'data:image/jpeg;base64,' . base64_encode($bytes);
+                $mime = $meta['mime'] ?: 'image/jpeg';
+                if (function_exists('finfo_open')) {
+                    $fi = finfo_open(FILEINFO_MIME_TYPE);
+                    if ($fi) {
+                        $detected = finfo_buffer($fi, $bytes);
+                        finfo_close($fi);
+                        if (in_array($detected, ['image/png', 'image/jpeg'], true)) {
+                            $mime = $detected;
+                        }
+                    }
+                }
+                self::$cachedLetterheadDataUri = 'data:' . $mime . ';base64,' . base64_encode($bytes);
                 return self::$cachedLetterheadDataUri;
             }
         }
@@ -45,7 +118,12 @@ final class DocumentPrintService
     public static function letterheadPublicUrl(): string
     {
         $base = defined('BASE_URL') ? BASE_URL : '/cm';
-        return rtrim($base, '/') . '/public/images/papel-timbrado.jpeg';
+        $meta = self::resolveLetterheadFile();
+        $url = rtrim($base, '/') . '/' . ltrim($meta['relative'], '/');
+        if (!empty($meta['mtime'])) {
+            $url .= '?v=' . $meta['mtime'];
+        }
+        return $url;
     }
 
     /**
@@ -91,7 +169,7 @@ final class DocumentPrintService
         }
 
         if ($forPdf) {
-            // Dompdf: @page { margin: 48mm 20mm 28mm 20mm; } + imagem fixa cobrindo toda a folha A4 (210mm x 297mm) em TODAS as páginas
+            // Dompdf: @page { margin: 54mm 20mm 28mm 20mm; } + imagem fixa cobrindo toda a folha A4 (210mm x 297mm) em TODAS as páginas
             $bgImgTag = $bgSrc !== ''
                 ? '<img src="' . $bgSrc . '" class="pdf-letterhead" alt="">'
                 : '';
@@ -99,8 +177,9 @@ final class DocumentPrintService
             return "<!DOCTYPE html><html lang='pt-BR'><head><meta charset='UTF-8'><title>{$safeTitle}</title><style>
                 @page {
                     size: A4 portrait;
-                    margin: 48mm 20mm 28mm 20mm;
+                    margin: 54mm 20mm 28mm 20mm;
                 }
+                * { box-sizing: border-box; }
                 body {
                     font-family: 'Times New Roman', Times, serif;
                     font-size: 12pt;
@@ -109,10 +188,13 @@ final class DocumentPrintService
                     margin: 0;
                     padding: 0;
                     text-align: justify;
+                    overflow-wrap: anywhere;
+                    word-wrap: break-word;
+                    word-break: break-word;
                 }
                 .pdf-letterhead {
                     position: fixed;
-                    top: -48mm;
+                    top: -54mm;
                     left: -20mm;
                     width: 210mm;
                     height: 297mm;
@@ -151,25 +233,65 @@ final class DocumentPrintService
                     font-size: 12pt;
                     text-align: justify;
                     margin: 0 0 8px 0;
+                    overflow-wrap: anywhere;
+                    word-wrap: break-word;
+                    word-break: break-word;
                 }
-                table.doc-table {
-                    width: 100%;
+                table, table.doc-table, .rich-print-content table {
+                    table-layout: fixed;
+                    width: 100% !important;
+                    max-width: 100% !important;
                     border-collapse: collapse;
                     margin: 8px 0 12px 0;
-                    font-size: 11pt;
+                    font-size: 10.5pt;
                 }
-                table.doc-table th {
+                thead { display: table-header-group; }
+                tr { page-break-inside: avoid; }
+                table.doc-table th, .rich-print-content table th {
                     background: #1e3a8a;
                     color: #ffffff;
-                    padding: 6px 8px;
+                    padding: 5px 6px;
                     text-align: left;
                     border: 0.5pt solid #1e3a8a;
+                    overflow-wrap: anywhere;
+                    word-wrap: break-word;
+                    word-break: break-word;
                 }
-                table.doc-table td {
-                    padding: 6px 8px;
+                table.doc-table td, .rich-print-content table td {
+                    padding: 5px 6px;
                     border: 0.5pt solid #cbd5e1;
                     vertical-align: top;
+                    text-align: left;
+                    overflow-wrap: anywhere;
+                    word-wrap: break-word;
+                    word-break: break-word;
+                }
+                .rich-print-content {
+                    width: 100%;
+                    max-width: 100%;
+                    overflow-wrap: anywhere;
+                    word-wrap: break-word;
+                    word-break: break-word;
+                }
+                .rich-print-content p, .rich-print-content li {
                     text-align: justify;
+                }
+                .rich-print-content a, a {
+                    color: #1e3a8a;
+                    overflow-wrap: anywhere;
+                    word-wrap: break-word;
+                    word-break: break-all;
+                }
+                .rich-print-content pre, .rich-print-content code, pre, code {
+                    white-space: pre-wrap !important;
+                    overflow-wrap: anywhere;
+                    word-wrap: break-word;
+                    word-break: break-all;
+                    font-size: 9.5pt;
+                }
+                .rich-print-content img {
+                    max-width: 100% !important;
+                    height: auto !important;
                 }
                 .num { text-align: right !important; white-space: nowrap; }
                 .center { text-align: center !important; }
@@ -179,6 +301,9 @@ final class DocumentPrintService
                     padding: 8px 10px;
                     margin-bottom: 10px;
                     text-align: justify;
+                    overflow-wrap: anywhere;
+                    word-wrap: break-word;
+                    word-break: break-word;
                 }
                 .totals {
                     text-align: right;
@@ -250,14 +375,18 @@ final class DocumentPrintService
             .btn-back { color: #475569; text-decoration: none; font-weight: 600; }
             .a4-sheet {
                 width: 210mm;
+                max-width: 100%;
                 min-height: 297mm;
                 margin: 0 auto;
                 background-color: #ffffff;
                 {$bgCss}
-                padding: 48mm 20mm 28mm 20mm;
+                padding: 54mm 20mm 28mm 20mm;
                 box-shadow: 0 4px 18px rgba(0,0,0,0.14);
                 position: relative;
                 text-align: justify;
+                overflow-wrap: anywhere;
+                word-wrap: break-word;
+                word-break: break-word;
             }
             .print-letterhead { display: none; }
             h1.doc-title {
@@ -293,29 +422,64 @@ final class DocumentPrintService
                 font-size: 12pt;
                 text-align: justify;
                 margin: 0 0 8px 0;
+                overflow-wrap: anywhere;
+                word-wrap: break-word;
+                word-break: break-word;
             }
-            table.doc-table {
-                width: 100%;
+            table, table.doc-table, .rich-print-content table {
+                table-layout: fixed;
+                width: 100% !important;
+                max-width: 100% !important;
                 border-collapse: collapse;
                 margin: 8px 0 12px 0;
-                font-size: 11pt;
+                font-size: 10.5pt;
                 font-family: 'Times New Roman', Times, serif;
             }
-            table.doc-table th {
+            thead { display: table-header-group; }
+            tr { break-inside: avoid; page-break-inside: avoid; }
+            table.doc-table th, .rich-print-content table th {
                 background: #1e3a8a;
                 color: #ffffff;
-                padding: 6px 8px;
+                padding: 6px 7px;
                 text-align: left;
                 border: 1px solid #1e3a8a;
                 -webkit-print-color-adjust: exact;
                 print-color-adjust: exact;
+                overflow-wrap: anywhere;
+                word-wrap: break-word;
+                word-break: break-word;
             }
-            table.doc-table td {
-                padding: 6px 8px;
+            table.doc-table td, .rich-print-content table td {
+                padding: 6px 7px;
                 border: 1px solid #cbd5e1;
                 vertical-align: top;
-                text-align: justify;
+                text-align: left;
+                overflow-wrap: anywhere;
+                word-wrap: break-word;
+                word-break: break-word;
             }
+            .rich-print-content {
+                width: 100%;
+                max-width: 100%;
+                overflow-wrap: anywhere;
+                word-wrap: break-word;
+                word-break: break-word;
+            }
+            .rich-print-content p, .rich-print-content li { text-align: justify; }
+            .rich-print-content a, a {
+                color: #1e3a8a;
+                overflow-wrap: anywhere;
+                word-wrap: break-word;
+                word-break: break-all;
+            }
+            .rich-print-content pre, .rich-print-content code, pre, code {
+                white-space: pre-wrap !important;
+                overflow-wrap: anywhere;
+                word-wrap: break-word;
+                word-break: break-all;
+                font-size: 9.5pt;
+            }
+            .rich-print-content img { max-width: 100% !important; height: auto !important; }
             .num { text-align: right !important; white-space: nowrap; }
             .center { text-align: center !important; }
             .box {
@@ -324,6 +488,9 @@ final class DocumentPrintService
                 padding: 8px 12px;
                 margin-bottom: 10px;
                 text-align: justify;
+                overflow-wrap: anywhere;
+                word-wrap: break-word;
+                word-break: break-word;
             }
             .totals { text-align: right; font-size: 12pt; font-weight: bold; margin-top: 8px; }
             .signatures { width: 100%; margin-top: 28px; border-collapse: collapse; break-inside: avoid; }
@@ -343,13 +510,14 @@ final class DocumentPrintService
                     pointer-events: none;
                 }
                 .a4-sheet {
-                    width: auto;
+                    width: 210mm;
+                    max-width: 210mm;
                     min-height: auto;
                     margin: 0;
                     box-shadow: none;
                     background-image: none !important;
                     background-color: transparent !important;
-                    padding: 48mm 20mm 28mm 20mm;
+                    padding: 54mm 20mm 28mm 20mm;
                 }
             }
         </style></head><body>
@@ -642,5 +810,64 @@ final class DocumentPrintService
             . '</tr></table>';
 
         return $html;
+    }
+
+    /**
+     * Constrói o corpo padronizado A4 para "Informações, Senhas e Controles de Acesso" (e Observações Internas),
+     * removendo larguras fixas coladas de editores e garantindo quebra de linha automática em URLs/senhas longas
+     * sem nunca ultrapassar as margens de impressão A4.
+     */
+    public static function buildInformacoesAcessoBody(array $cliente, string $htmlContent, bool $isInternal = false): string
+    {
+        $sanitized = Security::sanitizeRichHtml($htmlContent);
+        // Remove inline width/min-width/white-space:nowrap que poderiam forçar tabelas a vazar a margem A4
+        $sanitized = preg_replace('/\b(width|min-width)\s*:\s*[^;"\']+;?/i', '', $sanitized) ?? $sanitized;
+        $sanitized = preg_replace('/\s(width|nowrap)\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)/i', '', $sanitized) ?? $sanitized;
+        $sanitized = self::insertBreakOpportunities($sanitized);
+
+        $secaoTitulo = $isInternal
+            ? '2. Observações Internas Restritas (Uso Exclusivo DevSolutio)'
+            : '2. Informações, Senhas e Controles de Acesso';
+
+        $html = '<h2>1. Identificação do Cliente</h2>'
+            . '<table class="doc-table">'
+            . '<tr><td><strong>Cliente / Razão Social:</strong> ' . Security::esc($cliente['nome'] ?? '-') . '</td><td><strong>CPF / CNPJ:</strong> ' . Security::esc($cliente['cpf_cnpj'] ?? '-') . '</td></tr>'
+            . '<tr><td><strong>E-mail:</strong> ' . Security::esc($cliente['email'] ?? '-') . '</td><td><strong>Telefone / WhatsApp:</strong> ' . Security::esc($cliente['telefone'] ?? '-') . '</td></tr>'
+            . '</table>';
+
+        $html .= '<h2>' . $secaoTitulo . '</h2>';
+        if (trim(strip_tags($sanitized)) === '') {
+            $html .= '<div class="box"><p>Nenhuma informação registrada até o momento.</p></div>';
+        } else {
+            $html .= '<div class="box rich-print-content">' . $sanitized . '</div>';
+        }
+
+        $html .= '<p style="margin-top:10px;font-size:10.5pt;color:#4b5563;">Documento confidencial emitido pelo sistema DevSolutio em ' . date('d/m/Y \à\s H:i') . '. Mantenha estas credenciais em local seguro.</p>';
+
+        return $html;
+    }
+
+    /**
+     * Insere pontos suaves de quebra (&ZeroWidthSpace; / <wbr>) em tokens longos sem espaços (URLs, senhas, hashes)
+     * apenas em nós de texto fora de tags HTML, garantindo que tanto navegadores quanto Dompdf respeitem a largura A4.
+     */
+    private static function insertBreakOpportunities(string $html): string
+    {
+        $parts = preg_split('/(<[^>]+>)/', $html, -1, PREG_SPLIT_DELIM_CAPTURE);
+        if (!is_array($parts)) {
+            return $html;
+        }
+        foreach ($parts as $i => $part) {
+            if ($part === '' || $part[0] === '<') {
+                continue;
+            }
+            // Em palavras/tokens com 18+ caracteres sem espaço (não quebrando entidades HTML &...;), insere <wbr>
+            $parts[$i] = preg_replace_callback('/[^\s&]{18,}/u', static function (array $m): string {
+                $token = $m[0];
+                $chunks = preg_split('/(?<=.{16})/u', $token, -1, PREG_SPLIT_NO_EMPTY);
+                return $chunks ? implode('<wbr>', $chunks) : $token;
+            }, $part) ?? $part;
+        }
+        return implode('', $parts);
     }
 }

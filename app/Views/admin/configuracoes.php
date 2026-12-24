@@ -75,6 +75,96 @@
     </div>
 </div>
 
+<!-- Gestão Dinâmica de Papel Timbrado (A4) -->
+<?php
+    $lhMeta = $letterhead ?? ['is_custom' => false, 'relative' => 'public/images/papel-timbrado.jpeg'];
+    $lhUrl  = $letterhead_url ?? (BASE_URL . '/public/images/papel-timbrado.jpeg');
+?>
+<div class="bg-white rounded-lg shadow-sm overflow-hidden mb-6 border border-gray-100" id="secao-papel-timbrado">
+    <div class="px-6 py-4 border-b border-gray-200 bg-gray-50 flex flex-wrap items-center justify-between gap-2">
+        <div>
+            <h3 class="font-bold text-gray-800"><i class="fas fa-file-image mr-2 text-corpBlue-600"></i> Papel Timbrado (Documentos Impressos e PDFs A4)</h3>
+            <p class="text-xs text-gray-500 mt-0.5">Ao enviar uma nova imagem (PNG, JPG ou JPEG em proporção A4), todos os documentos impressos e PDFs do sistema assumem automaticamente o novo timbrado.</p>
+        </div>
+        <span class="px-3 py-1 rounded-full text-xs font-bold <?= !empty($lhMeta['is_custom']) ? 'bg-indigo-100 text-indigo-800' : 'bg-blue-100 text-corpBlue-800' ?>">
+            <?= !empty($lhMeta['is_custom']) ? 'Papel Timbrado Personalizado Ativo' : 'Padrão Oficial DevSolutio' ?>
+        </span>
+    </div>
+    <div class="p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div class="lg:col-span-4 flex flex-col items-center">
+            <div class="w-full max-w-[230px] aspect-[210/297] rounded-lg border-2 border-dashed border-gray-300 bg-gray-50 overflow-hidden shadow-inner flex items-center justify-center">
+                <img id="letterhead-preview-img" src="<?= \app\Helpers\Security::esc($lhUrl) ?>" alt="Preview do Papel Timbrado A4" class="w-full h-full object-contain">
+            </div>
+            <p id="letterhead-preview-caption" class="text-xs text-gray-500 mt-2 text-center">
+                Arquivo ativo: <code class="text-[11px] bg-gray-100 px-1.5 py-0.5 rounded"><?= \app\Helpers\Security::esc(basename((string)($lhMeta['relative'] ?? 'papel-timbrado.jpeg'))) ?></code>
+            </p>
+        </div>
+        <div class="lg:col-span-8 space-y-4">
+            <div class="p-4 rounded-lg bg-blue-50 border border-blue-100 text-xs text-blue-900 space-y-1">
+                <p class="font-bold"><i class="fas fa-info-circle mr-1"></i> Recomendações para máxima nitidez em impressão A4:</p>
+                <p>• Formatos aceitos: <strong>PNG, JPG ou JPEG</strong> (até 10 MB).</p>
+                <p>• Proporção recomendada: <strong>A4 Retrato</strong> (ex.: 1240×1754 px a 150 DPI ou 2480×3508 px a 300 DPI).</p>
+                <p>• Aplicado automaticamente em: Orçamentos, Laudos Técnicos, Contratos, Ordens de Serviço, Marketing Digital, Engenharia de Software, Vendas, Serviços Avulsos, Chamados e Informações/Senhas.</p>
+            </div>
+
+            <form action="<?= BASE_URL ?>/admin/salvarPapelTimbrado" method="POST" enctype="multipart/form-data" class="space-y-4">
+                <input type="hidden" name="csrf_token" value="<?= \app\Helpers\Security::esc($csrf_token ?? '') ?>">
+                <div>
+                    <label for="papel_timbrado_file" class="block text-sm font-semibold text-gray-700 mb-1">Selecionar Nova Imagem de Papel Timbrado (A4)</label>
+                    <input type="file" id="papel_timbrado_file" name="papel_timbrado" accept="image/png,image/jpeg,.png,.jpg,.jpeg" required
+                           class="w-full text-sm text-gray-600 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-corpBlue-50 file:text-corpBlue-700 hover:file:bg-corpBlue-100 border border-gray-300 rounded-lg p-1.5">
+                    <p id="letterhead-dim-info" class="text-xs text-gray-500 mt-1 hidden"></p>
+                </div>
+                <div class="flex flex-wrap items-center gap-3">
+                    <button type="submit" class="bg-corpBlue-600 hover:bg-corpBlue-700 text-white px-5 py-2.5 rounded-lg text-sm font-bold shadow">
+                        <i class="fas fa-upload mr-1"></i> Salvar e Aplicar Novo Papel Timbrado
+                    </button>
+                </div>
+            </form>
+
+            <?php if (!empty($lhMeta['is_custom'])): ?>
+            <form action="<?= BASE_URL ?>/admin/restaurarPapelTimbrado" method="POST" class="pt-3 border-t border-gray-100"
+                  data-confirm="O papel timbrado personalizado será removido e o sistema voltará a utilizar o arquivo padrão oficial da DevSolutio."
+                  data-confirm-title="Restaurar papel timbrado padrão?" data-confirm-button="Sim, restaurar padrão">
+                <input type="hidden" name="csrf_token" value="<?= \app\Helpers\Security::esc($csrf_token ?? '') ?>">
+                <button type="submit" data-no-loading class="px-4 py-2 rounded-lg border border-amber-400 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-bold">
+                    <i class="fas fa-undo mr-1"></i> Restaurar Papel Timbrado Padrão da DevSolutio
+                </button>
+            </form>
+            <?php endif; ?>
+        </div>
+    </div>
+</div>
+<script>
+(function() {
+    var input = document.getElementById('papel_timbrado_file');
+    var img = document.getElementById('letterhead-preview-img');
+    var caption = document.getElementById('letterhead-preview-caption');
+    var dimInfo = document.getElementById('letterhead-dim-info');
+    if (!input || !img) return;
+    input.addEventListener('change', function() {
+        var file = input.files && input.files[0];
+        if (!file) return;
+        var reader = new FileReader();
+        reader.onload = function(ev) {
+            img.src = ev.target.result;
+            if (caption) caption.textContent = 'Pré-visualização (ainda não salvo): ' + file.name;
+            var probe = new Image();
+            probe.onload = function() {
+                if (dimInfo) {
+                    var ratio = (probe.width / probe.height).toFixed(2);
+                    var okA4 = Math.abs((probe.width / probe.height) - (210 / 297)) <= 0.12;
+                    dimInfo.className = 'text-xs mt-1 font-medium ' + (okA4 ? 'text-emerald-700' : 'text-amber-700');
+                    dimInfo.textContent = 'Dimensões detectadas: ' + probe.width + '×' + probe.height + ' px (proporção ' + ratio + (okA4 ? ' — ideal para A4' : ' — atenção: proporção ideal A4 retrato é ~0,71') + ').';
+                }
+            };
+            probe.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
+    });
+})();
+</script>
+
 <!-- Tabela de Ativos -->
 <div class="bg-white rounded-lg shadow-sm overflow-hidden">
     <div class="px-6 py-4 border-b border-gray-200 bg-gray-50">

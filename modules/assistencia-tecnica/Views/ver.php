@@ -24,11 +24,11 @@ use app\Helpers\UI;
         </div>
 
         <div class="flex flex-wrap gap-2">
-            <a href="<?= BASE_URL ?>/m/assistencia-tecnica/relatorio/<?= (int)$os['id'] ?>" target="_blank" class="bg-gray-800 text-white px-3.5 py-2 rounded-lg text-xs font-semibold hover:bg-gray-900">
-                <i class="fas fa-print mr-1"></i> Relatório HTML
+            <a href="<?= BASE_URL ?>/m/assistencia-tecnica/relatorio/<?= (int)$os['id'] ?>" target="_blank" class="bg-corpBlue-600 text-white px-3.5 py-2 rounded-lg text-xs font-semibold hover:bg-corpBlue-700 shadow-sm">
+                <i class="fas fa-print mr-1"></i> Imprimir (A4)
             </a>
-            <a href="<?= BASE_URL ?>/m/assistencia-tecnica/relatorioPdf/<?= (int)$os['id'] ?>" target="_blank" class="bg-red-600 text-white px-3.5 py-2 rounded-lg text-xs font-semibold hover:bg-red-700">
-                <i class="fas fa-file-pdf mr-1"></i> Exportar PDF
+            <a href="<?= BASE_URL ?>/m/assistencia-tecnica/relatorioPdf/<?= (int)$os['id'] ?>" class="bg-red-600 text-white px-3.5 py-2 rounded-lg text-xs font-semibold hover:bg-red-700 shadow-sm">
+                <i class="fas fa-file-pdf mr-1"></i> Baixar em PDF
             </a>
             <?php if ($isStaff): ?>
                 <form action="<?= BASE_URL ?>/m/assistencia-tecnica/enviarRelatorio/<?= (int)$os['id'] ?>" method="POST" class="inline">

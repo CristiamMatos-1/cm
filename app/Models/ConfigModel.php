@@ -202,4 +202,46 @@ class ConfigModel extends Model {
 
         return $stmt->execute();
     }
+
+    /**
+     * Retorna o caminho relativo do papel timbrado personalizado configurado em companies.papel_timbrado_url.
+     */
+    public function getLetterheadRelativePath(): ?string {
+        try {
+            $stmt = $this->db->query("SELECT papel_timbrado_url FROM companies ORDER BY id ASC LIMIT 1");
+            $val = $stmt ? $stmt->fetchColumn() : false;
+            if (!is_string($val)) {
+                return null;
+            }
+            $val = ltrim(trim($val), '/');
+            return $val !== '' ? $val : null;
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    /**
+     * Atualiza (ou restaura para NULL) o papel timbrado ativo da empresa.
+     * Cria o registro padrão da DevSolutio caso a tabela companies ainda esteja vazia.
+     */
+    public function updateLetterhead(?string $relativePath): bool {
+        $existing = $this->getCompanyInfo();
+        $clean = ($relativePath !== null && trim($relativePath) !== '') ? ltrim(trim($relativePath), '/') : null;
+
+        if ($existing) {
+            $stmt = $this->db->prepare("UPDATE companies SET papel_timbrado_url = :url WHERE id = :id");
+            $stmt->bindValue(':url', $clean, $clean === null ? \PDO::PARAM_NULL : \PDO::PARAM_STR);
+            $stmt->bindValue(':id', (int)$existing['id'], \PDO::PARAM_INT);
+            return $stmt->execute();
+        }
+
+        $stmt = $this->db->prepare("
+            INSERT INTO companies (razao_social, cnpj, matriz_filial, papel_timbrado_url)
+            VALUES (:razao, :cnpj, 'matriz', :url)
+        ");
+        $stmt->bindValue(':razao', 'DevSolutio Tecnologia e Soluções Digitais');
+        $stmt->bindValue(':cnpj', '00.000.000/0001-00');
+        $stmt->bindValue(':url', $clean, $clean === null ? \PDO::PARAM_NULL : \PDO::PARAM_STR);
+        return $stmt->execute();
+    }
 }

@@ -1,27 +1,39 @@
 <?php
 use app\Helpers\Security;
 $csrf = Security::esc($csrf_token ?? '');
+$editMode = !empty($venda);
+$vendaData = $venda ?? [];
+$vendaItensData = $vendaItens ?? [];
+$selectedClienteId = $editMode ? (int)($vendaData['cliente_id'] ?? 0) : (int)($prefillCli ?? 0);
+$selectedForma = (string)($vendaData['forma_pagamento'] ?? 'pix');
+$formAction = $editMode ? (BASE_URL . '/m/vendas/atualizar/' . (int)$vendaData['id']) : (BASE_URL . '/m/vendas/criar');
 $catalogoJson = json_encode($catalogo ?? [], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE);
+$itensIniciaisJson = json_encode($vendaItensData, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE);
 ?>
 <div class="max-w-5xl mx-auto space-y-6">
     <div class="flex items-center justify-between">
         <div>
-            <h2 class="text-2xl font-bold text-gray-800">Nova Venda</h2>
+            <h2 class="text-2xl font-bold text-gray-800"><?= $editMode ? ('Editar Venda ' . Security::esc($vendaData['codigo_venda'] ?? '')) : 'Nova Venda' ?></h2>
             <p class="text-sm text-gray-500">Selecione produtos/serviços do catálogo ou cadastre novos itens na hora sem sair desta tela.</p>
         </div>
-        <a href="<?= BASE_URL ?>/m/vendas" class="text-sm text-gray-600 hover:text-gray-900"><i class="fas fa-arrow-left mr-1"></i> Voltar</a>
+        <a href="<?= BASE_URL ?>/m/vendas<?= $editMode ? ('/ver/' . (int)$vendaData['id']) : '' ?>" class="text-sm text-gray-600 hover:text-gray-900"><i class="fas fa-arrow-left mr-1"></i> Voltar</a>
     </div>
 
-    <form action="<?= BASE_URL ?>/m/vendas/criar" method="POST" class="bg-white rounded-xl shadow-sm border border-gray-100 p-6 space-y-6">
+    <form action="<?= $formAction ?>" method="POST" class="bg-white rounded-xl shadow-sm border border-gray-100 p-6 space-y-6">
         <input type="hidden" name="csrf_token" value="<?= $csrf ?>">
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-                <label class="block text-sm font-semibold text-gray-700 mb-1">Cliente *</label>
-                <select name="cliente_id" required class="w-full px-3 py-2 border border-gray-300 rounded-lg bg-white text-sm">
+                <div class="flex items-center justify-between mb-1">
+                    <label for="venda_cliente_id" class="block text-sm font-semibold text-gray-700">Cliente *</label>
+                    <button type="button" onclick="window.openQuickClientModal('#venda_cliente_id')" class="text-xs font-semibold text-corpBlue-600 hover:underline">
+                        <i class="fas fa-user-plus mr-0.5"></i> + Novo Cliente
+                    </button>
+                </div>
+                <select id="venda_cliente_id" name="cliente_id" required class="w-full px-3 py-2 border border-gray-300 rounded-lg bg-white text-sm">
                     <option value="">Selecione o cliente...</option>
                     <?php foreach ($clientes as $c): ?>
-                        <option value="<?= (int)$c['id'] ?>" <?= (int)($prefillCli ?? 0) === (int)$c['id'] ? 'selected' : '' ?>>
+                        <option value="<?= (int)$c['id'] ?>" <?= $selectedClienteId === (int)$c['id'] ? 'selected' : '' ?>>
                             <?= Security::esc($c['nome']) ?> (<?= Security::esc($c['cpf_cnpj']) ?>)
                         </option>
                     <?php endforeach; ?>
@@ -30,10 +42,10 @@ $catalogoJson = json_encode($catalogo ?? [], JSON_HEX_TAG | JSON_HEX_AMP | JSON_
             <div>
                 <label class="block text-sm font-semibold text-gray-700 mb-1">Forma de Pagamento Sugerida</label>
                 <select name="forma_pagamento" class="w-full px-3 py-2 border border-gray-300 rounded-lg bg-white text-sm">
-                    <option value="pix">Pix (Mercado Pago)</option>
-                    <option value="cartao">Cartão de Crédito (Mercado Pago)</option>
-                    <option value="boleto">Boleto / Transferência</option>
-                    <option value="pagar_depois">Pagar Depois / Faturado</option>
+                    <option value="pix" <?= $selectedForma === 'pix' ? 'selected' : '' ?>>Pix (Mercado Pago)</option>
+                    <option value="cartao" <?= $selectedForma === 'cartao' ? 'selected' : '' ?>>Cartão de Crédito (Mercado Pago)</option>
+                    <option value="boleto" <?= $selectedForma === 'boleto' ? 'selected' : '' ?>>Boleto / Transferência</option>
+                    <option value="pagar_depois" <?= $selectedForma === 'pagar_depois' ? 'selected' : '' ?>>Pagar Depois / Faturado</option>
                 </select>
             </div>
         </div>
@@ -80,7 +92,7 @@ $catalogoJson = json_encode($catalogo ?? [], JSON_HEX_TAG | JSON_HEX_AMP | JSON_
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-end pt-3 border-t border-gray-100">
             <div class="md:col-span-2">
                 <label class="block text-xs font-semibold text-gray-700 mb-1">Observações / Garantia / Condições de Entrega</label>
-                <textarea name="observacoes" rows="3" class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm" placeholder="Prazo de entrega, garantia, observações fiscais..."></textarea>
+                <textarea name="observacoes" rows="3" class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm" placeholder="Prazo de entrega, garantia, observações fiscais..."><?= Security::esc($vendaData['observacoes'] ?? '') ?></textarea>
             </div>
             <div class="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2 text-sm">
                 <div class="flex justify-between text-gray-600">
@@ -89,7 +101,7 @@ $catalogoJson = json_encode($catalogo ?? [], JSON_HEX_TAG | JSON_HEX_AMP | JSON_
                 </div>
                 <div class="flex justify-between items-center gap-2 text-gray-600">
                     <label for="valor_desconto" class="text-xs">Desconto (R$):</label>
-                    <input type="number" step="0.01" min="0" name="valor_desconto" id="valor_desconto" value="0.00" oninput="recalcVenda()" class="w-28 px-2 py-1 border border-gray-300 rounded text-right text-xs">
+                    <input type="number" step="0.01" min="0" name="valor_desconto" id="valor_desconto" value="<?= number_format((float)($vendaData['valor_desconto'] ?? 0), 2, '.', '') ?>" oninput="recalcVenda()" class="w-28 px-2 py-1 border border-gray-300 rounded text-right text-xs">
                 </div>
                 <div class="flex justify-between text-base font-extrabold text-corpBlue-900 pt-2 border-t border-slate-200">
                     <span>TOTAL:</span>
@@ -101,7 +113,7 @@ $catalogoJson = json_encode($catalogo ?? [], JSON_HEX_TAG | JSON_HEX_AMP | JSON_
         <div class="flex justify-end gap-3">
             <a href="<?= BASE_URL ?>/m/vendas" class="px-4 py-2 rounded-lg border border-gray-300 text-sm text-gray-700">Cancelar</a>
             <button type="submit" class="px-6 py-2.5 rounded-lg bg-corpBlue-600 hover:bg-corpBlue-700 text-white text-sm font-bold shadow">
-                <i class="fas fa-check-circle mr-1"></i> Registrar Venda e Notificar Cliente
+                <i class="fas fa-check-circle mr-1"></i> <?= $editMode ? 'Salvar Alterações da Venda' : 'Registrar Venda e Notificar Cliente' ?>
             </button>
         </div>
     </form>
@@ -156,6 +168,7 @@ $catalogoJson = json_encode($catalogo ?? [], JSON_HEX_TAG | JSON_HEX_AMP | JSON_
 
 <script>
 const CATALOGO = <?= $catalogoJson ?>;
+const ITENS_INICIAIS = <?= $itensIniciaisJson ?>;
 function renderCatalogoPicker() {
     const sel = document.getElementById('catalogo-picker');
     sel.innerHTML = '<option value="">Escolha um produto ou serviço salvo no catálogo...</option>';
@@ -169,11 +182,12 @@ function renderCatalogoPicker() {
 function addVendaRow(item) {
     const tbody = document.getElementById('venda-itens-body');
     const tr = document.createElement('tr');
-    const tipo = item ? item.tipo : 'produto';
-    const desc = item ? item.nome : '';
+    const tipo = item ? (item.tipo || 'produto') : 'produto';
+    const desc = item ? (item.descricao || item.nome || '') : '';
     const un = item ? (item.unidade || 'UN') : 'UN';
-    const val = item ? Number(item.preco_padrao || 0).toFixed(2) : '0.00';
-    const cid = item ? item.id : '';
+    const qty = item && item.quantidade ? Number(item.quantidade) : 1;
+    const val = item ? Number(item.valor_unitario ?? item.preco_padrao ?? 0).toFixed(2) : '0.00';
+    const cid = item ? (item.catalogo_item_id ?? item.id ?? '') : '';
     tr.innerHTML = `
         <td class="px-2 py-2">
             <input type="hidden" name="item_catalogo_id[]" value="${cid}">
@@ -182,9 +196,9 @@ function addVendaRow(item) {
                 <option value="servico" ${tipo === 'servico' ? 'selected' : ''}>Serviço</option>
             </select>
         </td>
-        <td class="px-2 py-2"><input type="text" name="item_descricao[]" required value="${desc.replace(/"/g, '&quot;')}" class="w-full px-2 py-1.5 border border-gray-300 rounded"></td>
-        <td class="px-2 py-2"><input type="text" name="item_unidade[]" value="${un}" class="w-full px-2 py-1.5 border border-gray-300 rounded uppercase"></td>
-        <td class="px-2 py-2"><input type="number" step="0.01" min="0.01" name="item_quantidade[]" value="1" oninput="recalcVenda()" class="w-full px-2 py-1.5 border border-gray-300 rounded qty-input"></td>
+        <td class="px-2 py-2"><input type="text" name="item_descricao[]" required value="${String(desc).replace(/"/g, '&quot;')}" class="w-full px-2 py-1.5 border border-gray-300 rounded"></td>
+        <td class="px-2 py-2"><input type="text" name="item_unidade[]" value="${String(un).replace(/"/g, '&quot;')}" class="w-full px-2 py-1.5 border border-gray-300 rounded uppercase"></td>
+        <td class="px-2 py-2"><input type="number" step="0.01" min="0.01" name="item_quantidade[]" value="${qty}" oninput="recalcVenda()" class="w-full px-2 py-1.5 border border-gray-300 rounded qty-input"></td>
         <td class="px-2 py-2"><input type="number" step="0.01" min="0" name="item_valor[]" value="${val}" oninput="recalcVenda()" class="w-full px-2 py-1.5 border border-gray-300 rounded val-input"></td>
         <td class="px-2 py-2 text-right font-bold row-sub">R$ 0,00</td>
         <td class="px-2 py-2 text-center"><button type="button" onclick="this.closest('tr').remove(); recalcVenda();" class="text-red-500 hover:text-red-700"><i class="fas fa-trash"></i></button></td>
@@ -237,5 +251,9 @@ document.getElementById('form-novo-item-catalogo').addEventListener('submit', as
 });
 
 renderCatalogoPicker();
-addBlankVendaRow();
+if (Array.isArray(ITENS_INICIAIS) && ITENS_INICIAIS.length > 0) {
+    ITENS_INICIAIS.forEach(it => addVendaRow(it));
+} else {
+    addBlankVendaRow();
+}
 </script>

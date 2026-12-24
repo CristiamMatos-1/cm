@@ -80,9 +80,13 @@ require_once APP_PATH . '/Views/layout/header.php';
         </div>
     <?php endif; ?>
 
+    <?php
+        $phpBin = (defined('PHP_BINARY') && PHP_BINARY !== '' && stripos(PHP_BINARY, 'fpm') === false) ? PHP_BINARY : '/usr/local/bin/php';
+        $cronCmdAuto = '0 9 * * * ' . $phpBin . ' ' . \Config\Env::rootPath('cron/agente_pendencias.php') . ' >> ' . \Config\Env::rootPath('storage/logs/cron_agente.log') . ' 2>&1';
+    ?>
     <div class="mt-6 bg-gray-900 text-gray-100 rounded-xl p-5 text-xs">
         <p class="font-bold text-amber-300 mb-2"><i class="fas fa-terminal mr-1"></i> Comando Cron Job (cPanel) — Execução Diária/Periódica Automática</p>
-        <code class="block bg-black/50 p-3 rounded font-mono text-emerald-300 overflow-x-auto">0 9 * * * /usr/local/bin/php /home/devsolutiocom/public_html/cm/cron/agente_pendencias.php &gt;&gt; /home/devsolutiocom/public_html/cm/storage/logs/cron_agente.log 2&gt;&amp;1</code>
+        <code class="block bg-black/50 p-3 rounded font-mono text-emerald-300 overflow-x-auto break-all"><?= Security::esc($cronCmdAuto) ?></code>
         <p class="text-gray-400 mt-2">Executa automaticamente todos os dias às 09:00: gera mensalidades de contratos, envia lembretes de vencimento (E-mail + WhatsApp) e dispara a mensagem personalizada para todos os orçamentos em aberto sem necessidade de login manual.</p>
     </div>
 </div>

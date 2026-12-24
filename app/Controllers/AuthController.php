@@ -338,7 +338,6 @@ class AuthController extends Controller {
 
             \app\Services\AdminMirrorNotifier::notifyAdmin(
                 'Orçamento #' . (int)$budget['id'] . ' ' . ($aprovado ? 'APROVADO' : 'REJEITADO') . ' via Link Público',
-                'Resposta de Orçamento pelo Cliente',
                 [
                     'Orçamento'  => '#' . (int)$budget['id'] . ' — ' . ($budget['titulo'] ?? ''),
                     'Cliente'    => $budget['cliente_nome'] ?? '-',
@@ -347,6 +346,7 @@ class AuthController extends Controller {
                     'Pagamento'  => $aprovado ? ($modoPagamento === 'agora' ? 'Pagar Agora (Portal/Mercado Pago)' : 'Pagar Depois') : '-',
                 ],
                 \Config\Env::appUrl('admin/editarOrcamento/' . (int)$budget['id']),
+                'Abrir Orçamento',
                 $aprovado
             );
         }

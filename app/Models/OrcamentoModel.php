@@ -105,7 +105,8 @@ class OrcamentoModel extends Model {
         ");
 
         $stmt->bindValue(':cliente_id', (int)$data['cliente_id'], PDO::PARAM_INT);
-        $stmt->bindValue(':ticket_id', !empty($data['ticket_id']) ? (int)$data['ticket_id'] : null, PDO::PARAM_INT);
+        $ticketId = !empty($data['ticket_id']) ? (int)$data['ticket_id'] : null;
+        $stmt->bindValue(':ticket_id', $ticketId, $ticketId === null ? PDO::PARAM_NULL : PDO::PARAM_INT);
         $stmt->bindValue(':titulo', $data['titulo']);
         $stmt->bindValue(':descricao', $data['descricao']);
         $stmt->bindValue(':valor_total', $data['valor_total'] ?? 0);
@@ -230,6 +231,7 @@ class OrcamentoModel extends Model {
                 return $this->result(false, 'expired', 'Este orçamento está expirado e não pode mais ser decidido. Solicite a reativação.', $this->getBudgetById($id));
             }
 
+            $actorId = $userId !== null ? (int)$userId : null;
             if ($decision === self::DECISION_APPROVE) {
                 $upd = $this->db->prepare("
                     UPDATE budgets SET 
@@ -241,7 +243,7 @@ class OrcamentoModel extends Model {
                         motivo_rejeicao = NULL
                     WHERE id = :id AND status = 'pendente'
                 ");
-                $upd->bindValue(':user_id', $userId !== null ? (int)$userId : null, PDO::PARAM_INT);
+                $upd->bindValue(':user_id', $actorId, $actorId === null ? PDO::PARAM_NULL : PDO::PARAM_INT);
             } else {
                 $upd = $this->db->prepare("
                     UPDATE budgets SET 
@@ -253,7 +255,7 @@ class OrcamentoModel extends Model {
                         data_autorizacao = NULL
                     WHERE id = :id AND status = 'pendente'
                 ");
-                $upd->bindValue(':user_id', $userId !== null ? (int)$userId : null, PDO::PARAM_INT);
+                $upd->bindValue(':user_id', $actorId, $actorId === null ? PDO::PARAM_NULL : PDO::PARAM_INT);
                 $upd->bindValue(':motivo', $motivo);
             }
             $upd->bindValue(':id', (int)$id, PDO::PARAM_INT);

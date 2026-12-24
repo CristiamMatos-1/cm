@@ -175,3 +175,30 @@ INSERT IGNORE INTO `mensagens_automaticas_config` (`chave`, `titulo`, `assunto_e
     1,
     24
 );
+
+-- 11. v5.1 — Papel Timbrado Dinâmico + Evolução Chamados ITSM (Categoria, Prioridade, Solicitante, OS e Histórico)
+ALTER TABLE `companies`
+    ADD COLUMN IF NOT EXISTS `papel_timbrado_url` VARCHAR(255) NULL;
+
+ALTER TABLE `tickets`
+    ADD COLUMN IF NOT EXISTS `prioridade` ENUM('baixa', 'normal', 'alta', 'urgente') NOT NULL DEFAULT 'normal',
+    ADD COLUMN IF NOT EXISTS `categoria` VARCHAR(100) NULL,
+    ADD COLUMN IF NOT EXISTS `solicitante_nome` VARCHAR(150) NULL,
+    ADD COLUMN IF NOT EXISTS `os_id` INT NULL;
+
+CREATE TABLE IF NOT EXISTS `ticket_historico` (
+    `id` INT AUTO_INCREMENT PRIMARY KEY,
+    `ticket_id` INT NOT NULL,
+    `user_id` INT NULL,
+    `acao` VARCHAR(80) NOT NULL DEFAULT 'atualizacao',
+    `status_anterior` VARCHAR(40) NULL,
+    `status_novo` VARCHAR(40) NULL,
+    `comentario` TEXT NULL,
+    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX `idx_ticket_hist_ticket` (`ticket_id`, `created_at`),
+    CONSTRAINT `fk_ticket_hist_ticket` FOREIGN KEY (`ticket_id`) REFERENCES `tickets`(`id`) ON DELETE CASCADE,
+    CONSTRAINT `fk_ticket_hist_user` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Permite assuntos ITSM livres além dos tipos de serviço legados
+ALTER TABLE `tickets` MODIFY COLUMN `tipo_servico` VARCHAR(150) NOT NULL;

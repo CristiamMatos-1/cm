@@ -17,7 +17,7 @@ final class SchemaMigrator
 
     public static function ensureIfNeeded(): void
     {
-        if (self::$checkedInProcess || !empty($_SESSION['__schema_v5_0_ready'])) {
+        if (self::$checkedInProcess || !empty($_SESSION['__schema_v5_1_ready'])) {
             return;
         }
         self::$checkedInProcess = true;
@@ -26,7 +26,7 @@ final class SchemaMigrator
             $pdo = Database::connection();
             if (self::isAlreadyMigrated($pdo)) {
                 if (session_status() === PHP_SESSION_ACTIVE) {
-                    $_SESSION['__schema_v5_0_ready'] = true;
+                    $_SESSION['__schema_v5_1_ready'] = true;
                 }
                 return;
             }
@@ -34,20 +34,21 @@ final class SchemaMigrator
             self::migrate($pdo);
 
             if (self::isAlreadyMigrated($pdo) && session_status() === PHP_SESSION_ACTIVE) {
-                $_SESSION['__schema_v5_0_ready'] = true;
+                $_SESSION['__schema_v5_1_ready'] = true;
             }
         } catch (Throwable $e) {
-            error_log('[SchemaMigrator] Aviso ao verificar/migrar schema v5: ' . $e->getMessage());
+            error_log('[SchemaMigrator] Aviso ao verificar/migrar schema v5.1: ' . $e->getMessage());
         }
     }
 
     public static function isAlreadyMigrated(PDO $pdo): bool
     {
         $requiredTables = [
+            'avulso_services', 'budgets', 'budget_items', 'projetos_software', 'financeiro_contabil',
             'mkt_projetos', 'mkt_plataformas', 'mkt_documento_revisoes', 'mkt_etapas', 'mkt_comentarios', 'mkt_anexos', 'mkt_aprovacoes_log',
             'os_ordens', 'os_fotos', 'os_orcamento_itens', 'os_aprovacoes_log',
             'mp_configuracoes', 'mp_config_auditoria', 'mp_pagamentos', 'mp_webhook_logs', 'notificacoes_log',
-            'catalogo_itens', 'vendas', 'venda_itens', 'mensagens_automaticas_config',
+            'catalogo_itens', 'vendas', 'venda_itens', 'mensagens_automaticas_config', 'ticket_historico',
         ];
 
         $placeholders = implode(',', array_fill(0, count($requiredTables), '?'));
@@ -66,10 +67,16 @@ final class SchemaMigrator
             && self::columnExists($pdo, 'users', 'parent_client_id')
             && self::columnExists($pdo, 'users', 'deleted_at')
             && self::columnExists($pdo, 'users', 'forcar_troca_senha')
+            && self::columnExists($pdo, 'companies', 'papel_timbrado_url')
             && self::columnExists($pdo, 'assets', 'categoria')
             && self::columnExists($pdo, 'contracts', 'dia_vencimento')
             && self::columnExists($pdo, 'invoices', 'arquivo_xml_url')
             && self::columnExists($pdo, 'budgets', 'pagar_depois')
+            && self::columnExists($pdo, 'avulso_services', 'mp_pagamento_id')
+            && self::columnExists($pdo, 'tickets', 'prioridade')
+            && self::columnExists($pdo, 'tickets', 'categoria')
+            && self::columnExists($pdo, 'tickets', 'solicitante_nome')
+            && self::columnExists($pdo, 'tickets', 'os_id')
             && self::columnTypeContains($pdo, 'users', 'perfil', 'superadmin')
             && self::columnTypeContains($pdo, 'users', 'perfil', 'engenheiro')
             && self::columnTypeContains($pdo, 'mp_pagamentos', 'origem_tipo', 'venda')
@@ -88,6 +95,117 @@ final class SchemaMigrator
         $pdo = $pdo ?? Database::connection();
         $applied = [];
 
+        // 0. Garante tabelas core que podem faltar em instalações muito antigas
+        $legacyCoreTables = [
+            'budgets' => "
+                CREATE TABLE IF NOT EXISTS `budgets` (
+                    `id` INT AUTO_INCREMENT PRIMARY KEY,
+                    `cliente_id` INT NOT NULL,
+                    `ticket_id` INT NULL,
+                    `titulo` VARCHAR(150) NOT NULL,
+                    `descricao` TEXT NOT NULL,
+                    `valor_total` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+                    `valor_pecas` DECIMAL(10, 2) DEFAULT NULL,
+                    `valor_mao_obra` DECIMAL(10, 2) DEFAULT NULL,
+                    `data_validade` DATE NULL,
+                    `status` ENUM('pendente', 'aprovado', 'rejeitado', 'expirado') DEFAULT 'pendente',
+                    `token_autorizacao` VARCHAR(255) UNIQUE,
+                    `autorizado_por` INT NULL,
+                    `data_autorizacao` DATETIME NULL,
+                    `rejeitado_por` INT NULL,
+                    `data_rejeicao` DATETIME NULL,
+                    `motivo_rejeicao` TEXT NULL,
+                    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ",
+            'budget_items' => "
+                CREATE TABLE IF NOT EXISTS `budget_items` (
+                    `id` INT AUTO_INCREMENT PRIMARY KEY,
+                    `budget_id` INT NOT NULL,
+                    `tipo` ENUM('peca', 'mao_obra', 'servico') NOT NULL,
+                    `descricao` VARCHAR(255) NOT NULL,
+                    `quantidade` INT DEFAULT 1,
+                    `valor_unitario` DECIMAL(10, 2) NOT NULL,
+                    `subtotal` DECIMAL(10, 2) NOT NULL,
+                    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    INDEX `idx_budget_items_budget` (`budget_id`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ",
+            'avulso_services' => "
+                CREATE TABLE IF NOT EXISTS `avulso_services` (
+                    `id` INT AUTO_INCREMENT PRIMARY KEY,
+                    `cliente_id` INT NOT NULL,
+                    `descricao` TEXT NOT NULL,
+                    `valor` DECIMAL(10, 2) NOT NULL,
+                    `data_servico` DATE NOT NULL,
+                    `status` ENUM('pendente', 'concluido', 'cancelado') DEFAULT 'pendente',
+                    `mp_pagamento_id` INT NULL,
+                    `aprovado_em` DATETIME NULL,
+                    `pagar_depois` TINYINT(1) NOT NULL DEFAULT 0,
+                    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    INDEX `idx_avulso_cliente` (`cliente_id`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ",
+            'projetos_software' => "
+                CREATE TABLE IF NOT EXISTS `projetos_software` (
+                    `id` INT AUTO_INCREMENT PRIMARY KEY,
+                    `cliente_id` INT NOT NULL,
+                    `engenheiro_id` INT NULL,
+                    `nome_projeto` VARCHAR(150) NOT NULL,
+                    `descricao` TEXT NULL,
+                    `documentacao` TEXT NULL,
+                    `link_repositorio` VARCHAR(255) DEFAULT NULL,
+                    `link_producao` VARCHAR(255) DEFAULT NULL,
+                    `status` ENUM('planejamento', 'desenvolvimento', 'testes', 'homologacao', 'producao', 'concluido') NOT NULL DEFAULT 'planejamento',
+                    `data_inicio` DATE DEFAULT NULL,
+                    `data_previsao_fim` DATE DEFAULT NULL,
+                    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ",
+            'financeiro_contabil' => "
+                CREATE TABLE IF NOT EXISTS `financeiro_contabil` (
+                    `id` INT AUTO_INCREMENT PRIMARY KEY,
+                    `tipo` ENUM('receita', 'despesa') NOT NULL DEFAULT 'receita',
+                    `descricao` VARCHAR(255) NOT NULL,
+                    `valor` DECIMAL(10, 2) NOT NULL,
+                    `data_vencimento` DATE NOT NULL,
+                    `data_pagamento` DATE DEFAULT NULL,
+                    `status` ENUM('pendente', 'pago', 'cancelado') NOT NULL DEFAULT 'pendente',
+                    `cliente_fornecedor_id` INT NULL,
+                    `ticket_id` INT NULL,
+                    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    `updated_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ",
+            'ticket_historico' => "
+                CREATE TABLE IF NOT EXISTS `ticket_historico` (
+                    `id` INT AUTO_INCREMENT PRIMARY KEY,
+                    `ticket_id` INT NOT NULL,
+                    `user_id` INT NULL,
+                    `acao` VARCHAR(80) NOT NULL DEFAULT 'atualizacao',
+                    `status_anterior` VARCHAR(40) NULL,
+                    `status_novo` VARCHAR(40) NULL,
+                    `comentario` TEXT NULL,
+                    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    INDEX `idx_ticket_hist_ticket` (`ticket_id`, `created_at`),
+                    CONSTRAINT `fk_ticket_hist_ticket` FOREIGN KEY (`ticket_id`) REFERENCES `tickets`(`id`) ON DELETE CASCADE,
+                    CONSTRAINT `fk_ticket_hist_user` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE SET NULL
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ",
+        ];
+
+        foreach ($legacyCoreTables as $name => $ddl) {
+            if (!self::tableExists($pdo, $name)) {
+                if (self::createTableResilient($pdo, $name, $ddl)) {
+                    $applied[] = "CREATE TABLE {$name}";
+                }
+            }
+        }
+
         // 1. Correções aditivas nas tabelas legadas (sem cláusula AFTER frágil e com try/catch individual)
         $alterChecks = [
             ['contracts', 'status', "ALTER TABLE `contracts` ADD COLUMN `status` ENUM('ativo', 'inativo', 'cancelado') NOT NULL DEFAULT 'ativo'"],
@@ -100,6 +218,7 @@ final class SchemaMigrator
             ['companies', 'telefone', "ALTER TABLE `companies` ADD COLUMN `telefone` VARCHAR(30) NULL"],
             ['companies', 'email_contato', "ALTER TABLE `companies` ADD COLUMN `email_contato` VARCHAR(150) NULL"],
             ['companies', 'endereco_completo', "ALTER TABLE `companies` ADD COLUMN `endereco_completo` VARCHAR(255) NULL"],
+            ['companies', 'papel_timbrado_url', "ALTER TABLE `companies` ADD COLUMN `papel_timbrado_url` VARCHAR(255) NULL"],
             ['companies', 'updated_at', "ALTER TABLE `companies` ADD COLUMN `updated_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"],
             ['users', 'observacoes_internas', "ALTER TABLE `users` ADD COLUMN `observacoes_internas` LONGTEXT NULL"],
             ['users', 'informacoes_cliente', "ALTER TABLE `users` ADD COLUMN `informacoes_cliente` LONGTEXT NULL"],
@@ -126,6 +245,10 @@ final class SchemaMigrator
             ['assets', 'updated_at', "ALTER TABLE `assets` ADD COLUMN `updated_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"],
             ['tickets', 'asset_id', "ALTER TABLE `tickets` ADD COLUMN `asset_id` INT NULL"],
             ['tickets', 'aberto_por_user_id', "ALTER TABLE `tickets` ADD COLUMN `aberto_por_user_id` INT NULL"],
+            ['tickets', 'prioridade', "ALTER TABLE `tickets` ADD COLUMN `prioridade` ENUM('baixa', 'normal', 'alta', 'urgente') NOT NULL DEFAULT 'normal'"],
+            ['tickets', 'categoria', "ALTER TABLE `tickets` ADD COLUMN `categoria` VARCHAR(100) NULL"],
+            ['tickets', 'solicitante_nome', "ALTER TABLE `tickets` ADD COLUMN `solicitante_nome` VARCHAR(150) NULL"],
+            ['tickets', 'os_id', "ALTER TABLE `tickets` ADD COLUMN `os_id` INT NULL"],
             ['invoices', 'arquivo_xml_url', "ALTER TABLE `invoices` ADD COLUMN `arquivo_xml_url` VARCHAR(255) NULL"],
             ['invoices', 'chave_acesso', "ALTER TABLE `invoices` ADD COLUMN `chave_acesso` VARCHAR(64) NULL"],
             ['invoices', 'tipo_nf', "ALTER TABLE `invoices` ADD COLUMN `tipo_nf` ENUM('NFS-e', 'NF-e', 'Recibo') NOT NULL DEFAULT 'NFS-e'"],
@@ -159,6 +282,15 @@ final class SchemaMigrator
                 } catch (Throwable $e) {
                     error_log("[SchemaMigrator] ALTER {$table}.{$column}: " . $e->getMessage());
                 }
+            }
+        }
+
+        if (self::tableExists($pdo, 'tickets') && self::columnTypeContains($pdo, 'tickets', 'tipo_servico', 'enum(')) {
+            try {
+                $pdo->exec("ALTER TABLE `tickets` MODIFY `tipo_servico` VARCHAR(150) NOT NULL");
+                $applied[] = 'ALTER tickets.tipo_servico -> VARCHAR(150)';
+            } catch (Throwable $e) {
+                error_log('[SchemaMigrator] tickets.tipo_servico: ' . $e->getMessage());
             }
         }
 
@@ -351,6 +483,8 @@ final class SchemaMigrator
                     `codigo_os` VARCHAR(30) NOT NULL,
                     `cliente_id` INT NOT NULL,
                     `tecnico_id` INT NULL,
+                    `asset_id` INT NULL,
+                    `aberto_por_user_id` INT NULL,
                     `tipo_equipamento` ENUM('notebook', 'desktop') NOT NULL DEFAULT 'notebook',
                     `marca` VARCHAR(100) NOT NULL,
                     `modelo` VARCHAR(120) NOT NULL,

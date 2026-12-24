@@ -395,7 +395,6 @@ class MarketingController extends ModuleController
             if ($proj) {
                 \app\Services\AdminMirrorNotifier::notifyAdmin(
                     'Proposta de Marketing ' . strtoupper($acao) . ' — ' . $proj['titulo'],
-                    'Decisão em Proposta de Marketing Digital',
                     [
                         'Projeto'     => '#' . (int)$proj['id'] . ' — ' . $proj['titulo'],
                         'Cliente'     => $proj['cliente_nome'] ?? '-',
@@ -404,6 +403,7 @@ class MarketingController extends ModuleController
                         'Observação'  => $observacao ?: '-',
                     ],
                     Env::appUrl('m/marketing/ver/' . (int)$proj['id']),
+                    'Abrir Projeto',
                     $acao === 'aprovado'
                 );
             }

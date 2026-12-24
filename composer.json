@@ -22,7 +22,8 @@
             "Modules\\Marketing\\": "modules/marketing/",
             "Modules\\AssistenciaTecnica\\": "modules/assistencia-tecnica/",
             "Modules\\Pagamentos\\": "modules/pagamentos/",
-            "Modules\\AgenteNotificacoes\\": "modules/agente-notificacoes/"
+            "Modules\\AgenteNotificacoes\\": "modules/agente-notificacoes/",
+            "Modules\\Vendas\\": "modules/vendas/"
         }
     },
     "config": {

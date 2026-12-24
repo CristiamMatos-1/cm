@@ -104,6 +104,14 @@ final class CatalogoRepository
         return $stmt->execute();
     }
 
+    public function delete(int $id): bool
+    {
+        $stmt = $this->db->prepare('DELETE FROM catalogo_itens WHERE id = :id');
+        $stmt->bindValue(':id', $id, PDO::PARAM_INT);
+        $stmt->execute();
+        return $stmt->rowCount() > 0;
+    }
+
     public function decrementStock(int $itemId, float $qty): void
     {
         $stmt = $this->db->prepare('UPDATE catalogo_itens SET estoque_atual = GREATEST(0, estoque_atual - :q) WHERE id = :id AND controla_estoque = 1');

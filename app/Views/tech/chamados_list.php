@@ -1,7 +1,15 @@
 <?php require_once APP_PATH . '/Views/layout/header.php'; ?>
 
-<div class="flex items-center justify-between mb-6">
+<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
     <h2 class="text-2xl font-bold text-gray-800">Fila de Chamados</h2>
+    <div class="flex flex-wrap gap-2">
+        <a href="<?= BASE_URL ?>/admin/chamados" class="px-3.5 py-2 rounded-lg border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 text-xs font-semibold">
+            <i class="fas fa-list mr-1"></i> Todos os Chamados ITSM
+        </a>
+        <a href="<?= BASE_URL ?>/admin/novoChamado" class="px-4 py-2 rounded-lg bg-corpBlue-600 hover:bg-corpBlue-700 text-white text-xs font-bold shadow">
+            <i class="fas fa-plus mr-1"></i> Abrir Novo Chamado ITSM
+        </a>
+    </div>
 </div>
 
 <div class="bg-white rounded-lg shadow-sm overflow-hidden">

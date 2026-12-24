@@ -49,6 +49,11 @@ $labels = ['pendente' => 'Pendente', 'concluido' => 'Concluído', 'cancelado' =>
                             <span class="inline-flex px-2.5 py-0.5 text-xs font-semibold rounded-full ring-1 ring-inset <?= $badges[$servico['status']] ?? 'bg-gray-100 text-gray-700 ring-gray-200' ?>">
                                 <?= Security::esc($labels[$servico['status']] ?? $servico['status']) ?>
                             </span>
+                            <?php if (!empty($servico['pagar_depois'])): ?>
+                                <span class="inline-flex mt-1 px-2 py-0.5 text-[10px] font-bold rounded-full bg-slate-100 text-slate-700">Pagar Depois</span>
+                            <?php elseif (!empty($servico['mp_pagamento_id'])): ?>
+                                <a href="<?= BASE_URL ?>/m/pagamentos/pagar/<?= (int)$servico['mp_pagamento_id'] ?>" class="inline-flex mt-1 px-2 py-0.5 text-[10px] font-bold rounded-full bg-emerald-50 text-emerald-700 hover:underline">Cobrança #<?= (int)$servico['mp_pagamento_id'] ?></a>
+                            <?php endif; ?>
                         </td>
                         <td data-label="" class="cell-actions px-4 py-4 text-sm md:text-right">
                             <div class="flex items-center md:justify-end gap-3">

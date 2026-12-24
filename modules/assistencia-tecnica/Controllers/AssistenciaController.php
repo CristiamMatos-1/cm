@@ -53,7 +53,7 @@ class AssistenciaController extends ModuleController
     public function ativosCliente(string $clienteId): void
     {
         AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN, AuthMiddleware::ROLE_TECNICO]);
-        $this->jsonResponse(['ok' => true, 'ativos' => $this->repo->getAssetsByClient((int)$clienteId)]);
+        $this->json(['ok' => true, 'ativos' => $this->repo->getAssetsByClient((int)$clienteId)]);
     }
 
     public function nova(): void
@@ -131,7 +131,6 @@ class AssistenciaController extends ModuleController
             $linkOs = Env::appUrl('m/assistencia-tecnica/aprovar/' . rawurlencode((string)$osNova['token_aprovacao']));
             \app\Services\AdminMirrorNotifier::notifyAdmin(
                 'Nova Ordem de Serviço — ' . $osNova['codigo_os'],
-                'Ordem de Serviço Aberta',
                 [
                     'Código OS'   => $osNova['codigo_os'],
                     'Cliente'     => $osNova['cliente_nome'] ?? '-',
@@ -139,10 +138,13 @@ class AssistenciaController extends ModuleController
                     'Defeito'     => $osNova['defeito_relatado'],
                     'Total'       => 'R$ ' . number_format((float)$osNova['valor_total'], 2, ',', '.'),
                 ],
-                Env::appUrl('m/assistencia-tecnica/ver/' . (int)$osNova['id'])
+                Env::appUrl('m/assistencia-tecnica/ver/' . (int)$osNova['id']),
+                'Abrir OS'
             );
             \app\Services\AdminMirrorNotifier::notifyClient(
-                ['nome' => $osNova['cliente_nome'] ?? '', 'email' => $osNova['cliente_email'] ?? '', 'telefone' => $osNova['cliente_telefone'] ?? ''],
+                (string)($osNova['cliente_nome'] ?? 'Cliente'),
+                (string)($osNova['cliente_email'] ?? ''),
+                (string)($osNova['cliente_telefone'] ?? ''),
                 'Ordem de Serviço Aberta — ' . $osNova['codigo_os'] . ' | DevSolutio',
                 '<p>Sua Ordem de Serviço <strong>' . Security::esc($osNova['codigo_os']) . '</strong> (' . Security::esc($osNova['marca'] . ' ' . $osNova['modelo']) . ') foi aberta.</p>'
                     . '<p><strong>Defeito relatado:</strong> ' . Security::esc($osNova['defeito_relatado']) . '</p>'
@@ -228,14 +230,14 @@ class AssistenciaController extends ModuleController
 
         \app\Services\AdminMirrorNotifier::notifyAdmin(
             'OS Atualizada — ' . $os['codigo_os'] . ' (' . (OrdemServicoService::STATUSES[$status] ?? $status) . ')',
-            'Atualização de Ordem de Serviço',
             [
                 'Código OS' => $os['codigo_os'],
                 'Cliente'   => $os['cliente_nome'] ?? '-',
                 'Status'    => OrdemServicoService::STATUSES[$status] ?? $status,
                 'Orçamento' => $orcStatus,
             ],
-            Env::appUrl('m/assistencia-tecnica/ver/' . (int)$id)
+            Env::appUrl('m/assistencia-tecnica/ver/' . (int)$id),
+            'Abrir OS'
         );
 
         $this->flash('success', 'Ordem de Serviço, laudo técnico e valores atualizados com sucesso.');
@@ -343,7 +345,6 @@ class AssistenciaController extends ModuleController
             if ($osAtual) {
                 \app\Services\AdminMirrorNotifier::notifyAdmin(
                     'Orçamento de OS ' . strtoupper($acao) . ' — ' . $osAtual['codigo_os'],
-                    'Decisão de Orçamento de Ordem de Serviço',
                     [
                         'Código OS'  => $osAtual['codigo_os'],
                         'Cliente'    => $osAtual['cliente_nome'] ?? '-',
@@ -352,6 +353,7 @@ class AssistenciaController extends ModuleController
                         'Observação' => $obs ?: '-',
                     ],
                     Env::appUrl('m/assistencia-tecnica/ver/' . (int)$osAtual['id']),
+                    'Abrir OS',
                     $acao === 'aprovado'
                 );
             }

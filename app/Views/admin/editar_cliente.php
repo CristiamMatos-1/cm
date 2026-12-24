@@ -151,13 +151,21 @@ $ativo = !isset($cliente['ativo']) || (int)$cliente['ativo'] === 1;
             </div>
 
             <div class="space-y-6">
-                <div class="rounded-xl border-2 border-blue-300 bg-blue-50/70 p-5">
-                    <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <div class="rounded-xl border-2 border-blue-300 bg-blue-50/70 p-5 min-w-0">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
                         <label for="informacoes_cliente" class="text-sm font-bold text-blue-900 flex items-center gap-2">
-                            <i class="fas fa-key text-blue-600"></i>
+                            <i class="fas fa-key text-blue-600 shrink-0"></i>
                             Uso Externo — Informações, Senhas e Controles de Acesso (Visível ao Cliente)
                         </label>
-                        <span class="px-2.5 py-0.5 text-[11px] font-semibold uppercase rounded-full bg-blue-200 text-blue-900">Portal do Cliente</span>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <a href="<?= BASE_URL ?>/admin/imprimirInformacoesCliente/<?= (int)$cliente['id'] ?>" target="_blank" class="px-2.5 py-1 rounded-lg bg-corpBlue-600 hover:bg-corpBlue-700 text-white text-xs font-semibold shadow-sm whitespace-nowrap">
+                                <i class="fas fa-print mr-1"></i> Imprimir (A4)
+                            </a>
+                            <a href="<?= BASE_URL ?>/admin/pdfInformacoesCliente/<?= (int)$cliente['id'] ?>" class="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold shadow-sm whitespace-nowrap">
+                                <i class="fas fa-file-pdf mr-1"></i> Baixar em PDF
+                            </a>
+                            <span class="px-2.5 py-0.5 text-[11px] font-semibold uppercase rounded-full bg-blue-200 text-blue-900">Portal do Cliente</span>
+                        </div>
                     </div>
                     <textarea id="informacoes_cliente" name="informacoes_cliente" rows="7"
                         data-rich-editor="1" data-rich-theme="blue" data-rich-access-table="1"
@@ -165,13 +173,21 @@ $ativo = !isset($cliente['ativo']) || (int)$cliente['ativo'] === 1;
                 </div>
 
                 <?php if (!empty($canAccessInternal)): ?>
-                <div class="rounded-xl border-2 border-amber-300 bg-amber-50/70 p-5">
-                    <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <div class="rounded-xl border-2 border-amber-300 bg-amber-50/70 p-5 min-w-0">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
                         <label for="observacoes_internas" class="text-sm font-bold text-amber-900 flex items-center gap-2">
-                            <i class="fas fa-lock text-amber-600"></i>
+                            <i class="fas fa-lock text-amber-600 shrink-0"></i>
                             Uso Interno — Anotações Privadas DevSolutio (Apenas Admin &amp; Engenheiro)
                         </label>
-                        <span class="px-2.5 py-0.5 text-[11px] font-semibold uppercase rounded-full bg-amber-200 text-amber-900">Restrito</span>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <a href="<?= BASE_URL ?>/admin/imprimirInformacoesCliente/<?= (int)$cliente['id'] ?>?tipo=internas" target="_blank" class="px-2.5 py-1 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-semibold shadow-sm whitespace-nowrap">
+                                <i class="fas fa-print mr-1"></i> Imprimir (A4)
+                            </a>
+                            <a href="<?= BASE_URL ?>/admin/pdfInformacoesCliente/<?= (int)$cliente['id'] ?>?tipo=internas" class="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold shadow-sm whitespace-nowrap">
+                                <i class="fas fa-file-pdf mr-1"></i> Baixar em PDF
+                            </a>
+                            <span class="px-2.5 py-0.5 text-[11px] font-semibold uppercase rounded-full bg-amber-200 text-amber-900">Restrito</span>
+                        </div>
                     </div>
                     <textarea id="observacoes_internas" name="observacoes_internas" rows="7"
                         data-rich-editor="1" data-rich-theme="amber" data-rich-access-table="1"

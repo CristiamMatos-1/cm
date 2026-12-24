@@ -674,9 +674,9 @@ final class PagamentoService
 
             \app\Services\AdminMirrorNotifier::notifyAdmin(
                 'PAGAMENTO CONFIRMADO — ' . $valorFmt . ' (' . ($full['cliente_nome'] ?? 'Cliente') . ')',
-                'Pagamento Efetuado e Confirmado no Sistema',
                 $details,
                 \Config\Env::appUrl('m/pagamentos/pagar/' . (int)$full['id']),
+                'Ver Pagamento',
                 true
             );
         } catch (Throwable $e) {

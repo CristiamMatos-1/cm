@@ -47,25 +47,32 @@ class AdminController extends Controller {
             $user = $userModel->getUserById($_SESSION['user_id']);
             $perms = json_decode($user['permissoes'] ?? '[]', true) ?: [];
 
+            $staffItsmDefaultRoutes = [
+                'chamados', 'novochamado', 'salvarchamado', 'editarchamado', 'salvaredicaochamado',
+                'adicionarcomentariochamado', 'ativoscliente', 'imprimirchamado', 'pdfchamado',
+                'enviaremailchamado', 'criarclienterapido',
+            ];
+
             $routesByPermission = [
                 'acesso_financeiro' => ['contabil', 'novolancamentocontabil', 'alterarstatuslancamento'],
                 'criar_orcamento' => [
                     'orcamentos', 'novoorcamento', 'salvarorcamento', 'editarorcamento', 'salvaredicaoorcamento',
                     'aprovarorcamento', 'rejeitarorcamento', 'reativarorcamento',
                     'adicionaritemorcamento', 'removeritemorcamento',
-                    'imprimirorcamento', 'imprimirorcamentonovo', 'enviaremailorcamento', 'enviarwhatsapporcamento'
+                    'imprimirorcamento', 'imprimirorcamentonovo', 'pdforcamento', 'enviaremailorcamento', 'enviarwhatsapporcamento'
                 ],
                 'gerar_relatorios' => ['relatorios'],
-                'abrir_chamado_admin' => ['chamados', 'editarchamado', 'salvaredicaochamado', 'imprimirchamado', 'enviaremailchamado'],
-                'acesso_interno_cliente' => ['clientes', 'editarcliente', 'salvaredicaocliente'],
+                'abrir_chamado_admin' => $staffItsmDefaultRoutes,
+                'acesso_interno_cliente' => ['clientes', 'editarcliente', 'salvaredicaocliente', 'imprimirinformacoescliente', 'pdfinformacoescliente'],
             ];
 
             $engineerDefaultRoutes = [
-                'clientes', 'editarcliente', 'salvaredicaocliente',
-                'projetos', 'novoprojeto', 'salvarprojeto', 'editarprojeto', 'salvaredicaoprojeto',
+                'clientes', 'editarcliente', 'salvaredicaocliente', 'imprimirinformacoescliente', 'pdfinformacoescliente',
+                'projetos', 'novoprojeto', 'salvarprojeto', 'editarprojeto', 'salvaredicaoprojeto', 'imprimirprojeto', 'pdfprojeto',
             ];
 
-            $permitido = $_SESSION['user_type'] === 'engenheiro' && in_array($action, $engineerDefaultRoutes, true);
+            $permitido = in_array($action, $staffItsmDefaultRoutes, true)
+                || ($_SESSION['user_type'] === 'engenheiro' && in_array($action, $engineerDefaultRoutes, true));
             if (!$permitido) {
                 foreach ($routesByPermission as $perm => $actions) {
                     if (in_array($perm, $perms, true) && in_array($action, $actions, true)) {
@@ -84,57 +91,303 @@ class AdminController extends Controller {
 
     public function chamados() {
         $chamadoModel = new ChamadoModel();
-        
+        $filtroStatus = isset($_GET['status']) ? Security::sanitizeInput($_GET['status']) : '';
+        $filtroPrioridade = isset($_GET['prioridade']) ? Security::sanitizeInput($_GET['prioridade']) : '';
+
         $this->view('admin/chamados_list', [
-            'title' => 'Todos os Chamados',
-            'chamados' => $chamadoModel->getAllChamados(),
-            'csrf_token' => Security::generateCsrfToken()
+            'title'            => 'Chamados ITSM',
+            'chamados'         => $chamadoModel->getAllChamados($filtroStatus !== '' ? $filtroStatus : null, $filtroPrioridade !== '' ? $filtroPrioridade : null),
+            'filtroStatus'     => $filtroStatus,
+            'filtroPrioridade' => $filtroPrioridade,
+            'prioridades'      => ChamadoModel::PRIORIDADES,
+            'podeExcluir'      => \Config\AuthMiddleware::isAdmin(),
+            'csrf_token'       => Security::generateCsrfToken()
         ]);
+    }
+
+    public function novoChamado() {
+        $userModel = new UserModel();
+        $configModel = new ConfigModel();
+        $chamadoModel = new ChamadoModel();
+
+        $prefillCliente = !empty($_GET['cliente_id']) ? (int)$_GET['cliente_id'] : 0;
+        $ativos = $prefillCliente > 0 ? $configModel->getAssetsByClient($prefillCliente) : [];
+        $ordens = $prefillCliente > 0 ? $chamadoModel->getOrdersByClient($prefillCliente) : [];
+
+        $this->view('admin/novo_chamado', [
+            'title'          => 'Abrir Novo Chamado ITSM',
+            'clientes'       => $userModel->getAllClients(),
+            'funcionarios'   => $userModel->getAllUsers(),
+            'ativos'         => $ativos,
+            'ordens'         => $ordens,
+            'prefillCliente' => $prefillCliente,
+            'categorias'     => ChamadoModel::CATEGORIAS,
+            'prioridades'    => ChamadoModel::PRIORIDADES,
+            'csrf_token'     => Security::generateCsrfToken()
+        ]);
+    }
+
+    public function ativosCliente($clienteId) {
+        $cid = (int)$clienteId;
+        header('Content-Type: application/json; charset=utf-8');
+        if ($cid <= 0) {
+            echo json_encode(['assets' => [], 'ordens' => []], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+        $configModel = new ConfigModel();
+        $chamadoModel = new ChamadoModel();
+        echo json_encode([
+            'assets' => $configModel->getAssetsByClient($cid),
+            'ordens' => $chamadoModel->getOrdersByClient($cid),
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    public function salvarChamado() {
+        $this->requirePost();
+
+        $clienteId = (int)($_POST['cliente_id'] ?? 0);
+        $tipoServico = Security::sanitizeInput($_POST['tipo_servico'] ?? '');
+        $descricao = Security::sanitizeInput($_POST['descricao'] ?? '');
+        $categoria = Security::sanitizeInput($_POST['categoria'] ?? 'Suporte Técnico');
+        $prioridade = Security::sanitizeInput($_POST['prioridade'] ?? 'normal');
+        if (!array_key_exists($prioridade, ChamadoModel::PRIORIDADES)) {
+            $prioridade = 'normal';
+        }
+        $status = Security::sanitizeInput($_POST['status'] ?? 'aberto');
+        $statusValidos = ['aberto', 'andamento', 'em_analise', 'em_execucao', 'esperando_peca', 'finalizado'];
+        if (!in_array($status, $statusValidos, true)) {
+            $status = 'aberto';
+        }
+        $atendimentoRaw = Security::sanitizeInput($_POST['atendimento'] ?? '');
+        $atendimento = in_array($atendimentoRaw, ['remoto', 'presencial'], true) ? $atendimentoRaw : null;
+        $solicitanteNome = Security::sanitizeInput($_POST['solicitante_nome'] ?? '');
+        $assetId = !empty($_POST['asset_id']) ? (int)$_POST['asset_id'] : null;
+        $osId = !empty($_POST['os_id']) ? (int)$_POST['os_id'] : null;
+        $tecnicoId = !empty($_POST['tecnico_id']) ? (int)$_POST['tecnico_id'] : null;
+        $programadorId = !empty($_POST['programador_id']) ? (int)$_POST['programador_id'] : null;
+        $engenheiroId = !empty($_POST['engenheiro_id']) ? (int)$_POST['engenheiro_id'] : null;
+        $notificarCliente = !empty($_POST['notificar_cliente']);
+
+        if ($clienteId <= 0 || $tipoServico === '' || $descricao === '') {
+            $this->flash('error', 'Selecione o cliente e informe o tipo de serviço e a descrição do chamado.');
+            $this->redirect('/admin/novoChamado');
+        }
+
+        $userModel = new UserModel();
+        $cliente = $userModel->getUserById($clienteId);
+        if (!$cliente || $cliente['perfil'] !== 'cliente') {
+            $this->flash('error', 'Cliente inválido.');
+            $this->redirect('/admin/novoChamado');
+        }
+
+        if ($solicitanteNome === '') {
+            $solicitanteNome = (string)($cliente['responsavel_nome'] ?: $cliente['nome']);
+        }
+
+        $chamadoModel = new ChamadoModel();
+        $ticketId = $chamadoModel->createTicket([
+            'cliente_id'         => $clienteId,
+            'asset_id'           => $assetId,
+            'os_id'              => $osId,
+            'aberto_por_user_id' => (int)$_SESSION['user_id'],
+            'solicitante_nome'   => $solicitanteNome,
+            'categoria'          => $categoria,
+            'prioridade'         => $prioridade,
+            'tipo_servico'       => $tipoServico,
+            'atendimento'        => $atendimento,
+            'descricao'          => $descricao,
+            'status'             => $status,
+            'tecnico_id'         => $tecnicoId,
+            'programador_id'     => $programadorId,
+            'engenheiro_id'      => $engenheiroId,
+        ]);
+
+        if (!$ticketId) {
+            $this->flash('error', 'Não foi possível registrar o chamado ITSM.');
+            $this->redirect('/admin/novoChamado');
+        }
+
+        // Upload opcional de mídia / evidência
+        if (!empty($_FILES['midia']['name']) && ($_FILES['midia']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
+            $uploadResult = UploadHelper::processMediaUpload($_FILES['midia']);
+            if (isset($uploadResult['success'])) {
+                $chamadoModel->addMedia((int)$ticketId, (int)$_SESSION['user_id'], $uploadResult['success'], $uploadResult['type']);
+            }
+        }
+
+        $autorNome = (string)($_SESSION['user_name'] ?? 'Equipe DevSolutio');
+        $chamadoModel->addHistory(
+            (int)$ticketId,
+            (int)$_SESSION['user_id'],
+            $autorNome,
+            'abertura',
+            'Chamado ITSM aberto internamente (' . $categoria . ' · Prioridade: ' . (ChamadoModel::PRIORIDADES[$prioridade] ?? $prioridade) . ' · Solicitante: ' . $solicitanteNome . ').',
+            null,
+            $status
+        );
+
+        \app\Services\AdminMirrorNotifier::notifyAdmin(
+            'Novo Chamado ITSM #' . $ticketId . ' (Aberto pela Equipe) — ' . ($cliente['nome'] ?? ''),
+            [
+                'Chamado'     => '#' . $ticketId . ' — ' . $tipoServico,
+                'Cliente'     => $cliente['nome'] ?? '-',
+                'Solicitante' => $solicitanteNome,
+                'Categoria'   => $categoria,
+                'Prioridade'  => ChamadoModel::PRIORIDADES[$prioridade] ?? $prioridade,
+                'Aberto por'  => $autorNome,
+            ],
+            \Config\Env::appUrl('admin/editarChamado/' . $ticketId),
+            'Gerenciar Chamado'
+        );
+
+        if ($notificarCliente) {
+            $linkCliente = \Config\Env::appUrl('client/verChamado/' . (int)$ticketId);
+            \app\Services\AdminMirrorNotifier::notifyClient(
+                (string)($cliente['nome'] ?? 'Cliente'),
+                (string)($cliente['email'] ?? ''),
+                (string)($cliente['telefone'] ?? ''),
+                'Chamado #' . $ticketId . ' Aberto — DevSolutio',
+                '<p>Um chamado de atendimento técnico <strong>#' . (int)$ticketId . ' (' . Security::esc($tipoServico) . ')</strong> foi registrado pela equipe DevSolutio para a sua conta.</p>'
+                    . '<p><strong>Prioridade:</strong> ' . Security::esc(ChamadoModel::PRIORIDADES[$prioridade] ?? $prioridade) . ' &middot; <strong>Categoria:</strong> ' . Security::esc($categoria) . '</p>'
+                    . '<p><a href="' . Security::esc($linkCliente) . '" style="display:inline-block;padding:10px 18px;background:#1e3a8a;color:#fff;text-decoration:none;border-radius:6px;font-weight:bold;">Acompanhar Chamado no Portal</a></p>',
+                "Olá " . ($cliente['nome'] ?? '') . "! Chamado #" . $ticketId . " (" . $tipoServico . ") registrado na DevSolutio. Acompanhe no portal: " . $linkCliente
+            );
+        }
+
+        $this->flash('success', 'Chamado ITSM #' . (int)$ticketId . ' aberto com sucesso!');
+        $this->redirect('/admin/editarChamado/' . (int)$ticketId);
     }
 
     public function editarChamado($id) {
         $chamadoModel = new ChamadoModel();
         $userModel = new UserModel();
+        $configModel = new ConfigModel();
 
         $chamado = $chamadoModel->getById($id);
         
         if (!$chamado) {
+            $this->flash('error', 'Chamado não encontrado.');
             $this->redirect('/admin/chamados');
             return;
         }
 
+        $clienteId = (int)($chamado['cliente_id'] ?? 0);
+
         $this->view('admin/editar_chamado', [
-            'title' => 'Editar Chamado',
-            'chamado' => $chamado,
-            'funcionarios' => $userModel->getAllUsers(), // Busca todos que não são clientes
-            'csrf_token' => Security::generateCsrfToken()
+            'title'        => 'Chamado ITSM #' . (int)$id,
+            'chamado'      => $chamado,
+            'funcionarios' => $userModel->getAllUsers(),
+            'ativos'       => $clienteId > 0 ? $configModel->getAssetsByClient($clienteId) : [],
+            'ordens'       => $clienteId > 0 ? $chamadoModel->getOrdersByClient($clienteId) : [],
+            'historico'    => $chamadoModel->getHistory((int)$id),
+            'midias'       => $chamadoModel->getMediaByTicket((int)$id),
+            'categorias'   => ChamadoModel::CATEGORIAS,
+            'prioridades'  => ChamadoModel::PRIORIDADES,
+            'podeExcluir'  => \Config\AuthMiddleware::isAdmin(),
+            'csrf_token'   => Security::generateCsrfToken()
         ]);
     }
 
     public function salvarEdicaoChamado($id) {
         $this->requirePost();
 
+        $chamadoModel = new ChamadoModel();
+        $anterior = $chamadoModel->getById((int)$id);
+        if (!$anterior) {
+            $this->flash('error', 'Chamado não encontrado.');
+            $this->redirect('/admin/chamados');
+        }
+
+        $prioridade = Security::sanitizeInput($_POST['prioridade'] ?? ($anterior['prioridade'] ?? 'normal'));
+        if (!array_key_exists($prioridade, ChamadoModel::PRIORIDADES)) {
+            $prioridade = 'normal';
+        }
+        $atendimentoRaw = Security::sanitizeInput($_POST['atendimento'] ?? ($anterior['atendimento'] ?? ''));
+        $atendimento = in_array($atendimentoRaw, ['remoto', 'presencial'], true) ? $atendimentoRaw : null;
+
         $dados = [
-            'tecnico_id' => !empty($_POST['tecnico_id']) ? $_POST['tecnico_id'] : null,
-            'programador_id' => !empty($_POST['programador_id']) ? $_POST['programador_id'] : null,
-            'engenheiro_id' => !empty($_POST['engenheiro_id']) ? $_POST['engenheiro_id'] : null,
-            'status' => $_POST['status'] ?? 'aberto',
-            'relatorio_final' => Security::sanitizeInput($_POST['relatorio_final'] ?? ''),
-            'valor_pecas' => Security::parseMoney($_POST['valor_pecas'] ?? '0'),
-            'valor_mao_obra' => Security::parseMoney($_POST['valor_mao_obra'] ?? '0'),
-            'valor_servico' => Security::parseMoney($_POST['valor_servico'] ?? '0'),
-            'forma_pagamento' => !empty($_POST['forma_pagamento']) ? $_POST['forma_pagamento'] : null,
-            'autorizado_por' => !empty($_POST['autorizado_por']) ? $_POST['autorizado_por'] : null
+            'tecnico_id'       => !empty($_POST['tecnico_id']) ? (int)$_POST['tecnico_id'] : null,
+            'programador_id'   => !empty($_POST['programador_id']) ? (int)$_POST['programador_id'] : null,
+            'engenheiro_id'    => !empty($_POST['engenheiro_id']) ? (int)$_POST['engenheiro_id'] : null,
+            'status'           => Security::sanitizeInput($_POST['status'] ?? 'aberto'),
+            'prioridade'       => $prioridade,
+            'categoria'        => Security::sanitizeInput($_POST['categoria'] ?? ($anterior['categoria'] ?? 'Suporte Técnico')),
+            'solicitante_nome' => Security::sanitizeInput($_POST['solicitante_nome'] ?? ($anterior['solicitante_nome'] ?? '')),
+            'atendimento'      => $atendimento,
+            'asset_id'         => !empty($_POST['asset_id']) ? (int)$_POST['asset_id'] : null,
+            'os_id'            => !empty($_POST['os_id']) ? (int)$_POST['os_id'] : null,
+            'relatorio_final'  => Security::sanitizeInput($_POST['relatorio_final'] ?? ''),
+            'valor_pecas'      => Security::parseMoney($_POST['valor_pecas'] ?? '0'),
+            'valor_mao_obra'   => Security::parseMoney($_POST['valor_mao_obra'] ?? '0'),
+            'valor_servico'    => Security::parseMoney($_POST['valor_servico'] ?? '0'),
+            'forma_pagamento'  => !empty($_POST['forma_pagamento']) ? Security::sanitizeInput($_POST['forma_pagamento']) : null,
+            'autorizado_por'   => !empty($_POST['autorizado_por']) ? (int)$_POST['autorizado_por'] : null,
         ];
 
         if (!empty($dados['autorizado_por']) && $dados['status'] !== 'aberto' && $dados['status'] !== 'rejeitado') {
             $dados['data_autorizacao'] = date('Y-m-d H:i:s');
         }
 
-        $chamadoModel = new ChamadoModel();
-        $chamadoModel->atualizarChamadoAdmin($id, $dados);
+        $chamadoModel->atualizarChamadoAdmin((int)$id, $dados);
 
-        $this->redirect('/admin/chamados');
+        // Registra no histórico de atendimento
+        $mudancas = [];
+        if (($anterior['status'] ?? '') !== $dados['status']) {
+            $mudancas[] = 'Status alterado de "' . ($anterior['status'] ?? '-') . '" para "' . $dados['status'] . '"';
+        }
+        if (($anterior['prioridade'] ?? 'media') !== $dados['prioridade']) {
+            $mudancas[] = 'Prioridade alterada para "' . (ChamadoModel::PRIORIDADES[$dados['prioridade']] ?? $dados['prioridade']) . '"';
+        }
+        if ((int)($anterior['tecnico_id'] ?? 0) !== (int)($dados['tecnico_id'] ?? 0)) {
+            $mudancas[] = 'Técnico responsável atualizado';
+        }
+        if (trim((string)($anterior['relatorio_final'] ?? '')) !== trim($dados['relatorio_final']) && $dados['relatorio_final'] !== '') {
+            $mudancas[] = 'Relatório técnico atualizado';
+        }
+        $msgHist = !empty($mudancas) ? implode(' · ', $mudancas) : 'Dados do chamado atualizados.';
+        $chamadoModel->addHistory(
+            (int)$id,
+            (int)($_SESSION['user_id'] ?? 0) ?: null,
+            (string)($_SESSION['user_name'] ?? 'Equipe DevSolutio'),
+            ($anterior['status'] ?? '') !== $dados['status'] ? 'status' : 'atualizacao',
+            $msgHist,
+            (string)($anterior['status'] ?? ''),
+            $dados['status']
+        );
+
+        $this->flash('success', 'Chamado #' . (int)$id . ' atualizado com sucesso!');
+        $this->redirect('/admin/editarChamado/' . (int)$id);
+    }
+
+    public function adicionarComentarioChamado($id) {
+        $this->requirePost();
+
+        $chamadoModel = new ChamadoModel();
+        $chamado = $chamadoModel->getById((int)$id);
+        if (!$chamado) {
+            $this->flash('error', 'Chamado não encontrado.');
+            $this->redirect('/admin/chamados');
+        }
+
+        $mensagem = trim(Security::sanitizeInput($_POST['mensagem'] ?? ''));
+        if ($mensagem === '') {
+            $this->flash('error', 'Escreva uma anotação ou atualização de atendimento para registrar no histórico.');
+            $this->redirect('/admin/editarChamado/' . (int)$id . '#historico');
+        }
+
+        $chamadoModel->addHistory(
+            (int)$id,
+            (int)($_SESSION['user_id'] ?? 0) ?: null,
+            (string)($_SESSION['user_name'] ?? 'Equipe DevSolutio'),
+            'comentario',
+            $mensagem,
+            (string)($chamado['status'] ?? ''),
+            (string)($chamado['status'] ?? '')
+        );
+
+        $this->flash('success', 'Registro adicionado ao histórico de atendimento.');
+        $this->redirect('/admin/editarChamado/' . (int)$id . '#historico');
     }
 
     public function enviarEmailChamado($id) {
@@ -160,6 +413,10 @@ class AdminController extends Controller {
 
     public function excluirChamado($id) {
         $this->requirePost();
+        if (!\Config\AuthMiddleware::isAdmin()) {
+            $this->flash('error', 'Apenas administradores podem excluir chamados.');
+            $this->redirect('/admin/chamados');
+        }
         $chamadoModel = new ChamadoModel();
         $chamadoModel->deleteTicket($id);
         $this->flash('success', 'Chamado excluído com sucesso.');
@@ -584,18 +841,25 @@ class AdminController extends Controller {
             'title' => 'Gestão de Orçamentos',
             'orcamentos' => $orcamentoModel->getAllBudgets(),
             'csrf_token' => Security::generateCsrfToken(),
-            'podeExcluir' => $_SESSION['user_type'] === 'admin'
+            'podeExcluir' => \Config\AuthMiddleware::isAdmin()
         ]);
     }
 
     public function novoOrcamento() {
         $userModel = new UserModel();
         $chamadoModel = new ChamadoModel();
-        
+        $catalogo = [];
+        try {
+            $catalogo = (new \Modules\Vendas\Repositories\CatalogoRepository())->listAll(null, true);
+        } catch (\Throwable $e) {
+            error_log('Catalogo indisponivel em novoOrcamento: ' . $e->getMessage());
+        }
+
         $this->view('admin/novo_orcamento', [
             'title' => 'Criar Novo Orçamento',
             'clientes' => $userModel->getAllClients(),
             'chamados_abertos' => $chamadoModel->getAllChamados(),
+            'catalogo' => $catalogo,
             'csrf_token' => Security::generateCsrfToken()
         ]);
     }
@@ -615,6 +879,48 @@ class AdminController extends Controller {
         $valor_pecas = Security::parseMoney($_POST['valor_pecas'] ?? '0');
         $valor_mao_obra = Security::parseMoney($_POST['valor_mao_obra'] ?? '0');
 
+        // Itens detalhados enviados diretamente na criação (do catálogo ou manuais)
+        $itemTipos = (array)($_POST['item_tipo'] ?? []);
+        $itemDescs = (array)($_POST['item_descricao'] ?? []);
+        $itemQtds  = (array)($_POST['item_quantidade'] ?? []);
+        $itemVals  = (array)($_POST['item_valor_unitario'] ?? []);
+        $itensCriar = [];
+        foreach ($itemDescs as $idx => $descRaw) {
+            $desc = Security::sanitizeInput((string)$descRaw);
+            if ($desc === '') {
+                continue;
+            }
+            $tipo = (string)($itemTipos[$idx] ?? 'servico');
+            if (!in_array($tipo, OrcamentoModel::ITEM_TYPES, true)) {
+                $tipo = 'servico';
+            }
+            $qtd = max(1, (int)($itemQtds[$idx] ?? 1));
+            $val = max(0.0, (float)Security::parseMoney($itemVals[$idx] ?? '0'));
+            $itensCriar[] = [
+                'tipo' => $tipo,
+                'descricao' => $desc,
+                'quantidade' => $qtd,
+                'valor_unitario' => $val,
+            ];
+        }
+
+        if (!empty($itensCriar)) {
+            $valor_pecas = 0.0;
+            $valor_mao_obra = 0.0;
+            $valor_total_calc = 0.0;
+            foreach ($itensCriar as $ic) {
+                $sub = round($ic['quantidade'] * $ic['valor_unitario'], 2);
+                if ($ic['tipo'] === 'peca') {
+                    $valor_pecas += $sub;
+                } elseif ($ic['tipo'] === 'mao_obra') {
+                    $valor_mao_obra += $sub;
+                }
+                $valor_total_calc += $sub;
+            }
+        } else {
+            $valor_total_calc = $valor_pecas + $valor_mao_obra;
+        }
+
         $dados = [
             'cliente_id' => (int)($_POST['cliente_id'] ?? 0),
             'ticket_id' => !empty($_POST['ticket_id']) ? (int)$_POST['ticket_id'] : null,
@@ -622,7 +928,7 @@ class AdminController extends Controller {
             'descricao' => Security::sanitizeInput($_POST['descricao'] ?? ''),
             'valor_pecas' => $valor_pecas,
             'valor_mao_obra' => $valor_mao_obra,
-            'valor_total' => $valor_pecas + $valor_mao_obra,
+            'valor_total' => $valor_total_calc,
             'data_validade' => $this->parseValidade($_POST['data_validade'] ?? '')
         ];
 
@@ -651,6 +957,17 @@ class AdminController extends Controller {
         try {
             $orcamentoModel = new OrcamentoModel();
             $id = $orcamentoModel->createBudget($dados);
+            if ($id && !empty($itensCriar)) {
+                foreach ($itensCriar as $ic) {
+                    $orcamentoModel->addBudgetItem(
+                        (int)$id,
+                        $ic['tipo'],
+                        $ic['descricao'],
+                        $ic['quantidade'],
+                        $ic['valor_unitario']
+                    );
+                }
+            }
         } catch (\Throwable $e) {
             error_log('Erro ao criar orçamento: ' . $e->getMessage());
             $id = false;
@@ -659,21 +976,24 @@ class AdminController extends Controller {
         if ($id) {
             $budgetNovo = $orcamentoModel->getBudgetById($id);
             $linkOrc = $budgetNovo ? \Config\Env::appUrl('auth/autorizarOrcamento/' . rawurlencode((string)$budgetNovo['token_autorizacao'])) : '';
-            $valorFmt = 'R$ ' . number_format((float)$dados['valor_total'], 2, ',', '.');
+            $valorFinal = (float)($budgetNovo['valor_total'] ?? $dados['valor_total']);
+            $valorFmt = 'R$ ' . number_format($valorFinal, 2, ',', '.');
             \app\Services\AdminMirrorNotifier::notifyAdmin(
                 'Novo Orçamento Criado #' . $id . ' — ' . ($cliente['nome'] ?? ''),
-                'Orçamento Comercial Gerado',
                 [
                     'Orçamento' => '#' . $id . ' — ' . $dados['titulo'],
                     'Cliente'   => $cliente['nome'] ?? '-',
                     'Valor'     => $valorFmt,
                     'Validade'  => $dados['data_validade'] ?: '-',
                 ],
-                \Config\Env::appUrl('admin/editarOrcamento/' . $id)
+                \Config\Env::appUrl('admin/editarOrcamento/' . $id),
+                'Abrir Orçamento'
             );
             if ($linkOrc !== '') {
                 \app\Services\AdminMirrorNotifier::notifyClient(
-                    $cliente,
+                    (string)($cliente['nome'] ?? 'Cliente'),
+                    (string)($cliente['email'] ?? ''),
+                    (string)($cliente['telefone'] ?? ''),
                     'Orçamento #' . $id . ' — ' . $dados['titulo'] . ' | DevSolutio',
                     '<p>Seu orçamento <strong>#' . $id . ' (' . Security::esc($dados['titulo']) . ')</strong> no valor de <strong>' . $valorFmt . '</strong> está pronto para revisão e aprovação.</p>'
                         . '<p><a href="' . Security::esc($linkOrc) . '" style="display:inline-block;padding:10px 18px;background:#1e3a8a;color:#fff;text-decoration:none;border-radius:6px;font-weight:bold;">Visualizar e Aprovar Orçamento</a></p>',
@@ -700,14 +1020,22 @@ class AdminController extends Controller {
             return;
         }
 
+        $catalogo = [];
+        try {
+            $catalogo = (new \Modules\Vendas\Repositories\CatalogoRepository())->listAll(null, true);
+        } catch (\Throwable $e) {
+            error_log('Catalogo indisponivel em editarOrcamento: ' . $e->getMessage());
+        }
+
         $this->view('admin/editar_orcamento', [
             'title' => 'Orçamento #' . (int)$id,
             'orcamento' => $orcamento,
             'itens' => $orcamentoModel->getBudgetItems($id),
             'editavel' => $orcamentoModel->isEditable($orcamento),
             'chamados_abertos' => $chamadoModel->getAllChamados(),
+            'catalogo' => $catalogo,
             'csrf_token' => Security::generateCsrfToken(),
-            'podeExcluir' => $_SESSION['user_type'] === 'admin'
+            'podeExcluir' => \Config\AuthMiddleware::isAdmin()
         ]);
     }
 
@@ -804,7 +1132,7 @@ class AdminController extends Controller {
     public function excluirOrcamento($id) {
         $this->requirePost();
 
-        if ($_SESSION['user_type'] !== 'admin') {
+        if (!\Config\AuthMiddleware::isAdmin()) {
             $this->flash('error', 'Apenas administradores podem excluir orçamentos.');
             $this->redirect('/admin/orcamentos');
         }
@@ -1116,7 +1444,6 @@ class AdminController extends Controller {
                 $valorFmt = 'R$ ' . number_format((float)$dados['valor_mensal'], 2, ',', '.');
                 \app\Services\AdminMirrorNotifier::notifyAdmin(
                     'Novo Contrato Criado #' . $contratoId . ' — ' . ($cliente['nome'] ?? ''),
-                    'Contrato de Prestação de Serviço Criado',
                     [
                         'Contrato'       => '#' . $contratoId,
                         'Cliente'        => $cliente['nome'] ?? '-',
@@ -1125,11 +1452,14 @@ class AdminController extends Controller {
                         'Vencimento'     => 'Dia ' . $dados['dia_vencimento'],
                         'Cobrança Auto'  => $dados['auto_cobrar'] ? 'Ativa' : 'Desativada',
                     ],
-                    \Config\Env::appUrl('admin/editarContrato/' . $contratoId)
+                    \Config\Env::appUrl('admin/editarContrato/' . $contratoId),
+                    'Abrir Contrato'
                 );
                 if ($cliente) {
                     \app\Services\AdminMirrorNotifier::notifyClient(
-                        $cliente,
+                        (string)($cliente['nome'] ?? 'Cliente'),
+                        (string)($cliente['email'] ?? ''),
+                        (string)($cliente['telefone'] ?? ''),
                         'Contrato #' . $contratoId . ' Disponível no Portal — DevSolutio',
                         '<p>Seu contrato <strong>#' . $contratoId . '</strong> (' . Security::esc($dados['objeto_contrato'] ?: 'Prestação de Serviços') . ') foi registrado com mensalidade de <strong>' . $valorFmt . '</strong> (vencimento todo dia ' . $dados['dia_vencimento'] . ').</p>'
                             . '<p><a href="' . Security::esc($linkPortal) . '" style="display:inline-block;padding:10px 18px;background:#1e3a8a;color:#fff;text-decoration:none;border-radius:6px;font-weight:bold;">Acessar Contrato no Portal</a></p>',
@@ -1236,18 +1566,21 @@ class AdminController extends Controller {
             $linkNotas = \Config\Env::appUrl('client/notas');
             \app\Services\AdminMirrorNotifier::notifyAdmin(
                 'Nota Fiscal #' . $dados['numero_nf'] . ' Disponibilizada — ' . ($cliente['nome'] ?? ''),
-                'Nova Nota Fiscal Enviada no Sistema',
                 [
                     'Tipo / Número' => $dados['tipo_nf'] . ' #' . $dados['numero_nf'],
                     'Cliente'       => $cliente['nome'] ?? '-',
                     'Valor'         => 'R$ ' . number_format((float)$dados['valor'], 2, ',', '.'),
                     'Emissão'       => $dados['data_emissao'],
                     'XML Anexado'   => !empty($dados['arquivo_xml_url']) ? 'Sim' : 'Não',
-                ]
+                ],
+                \Config\Env::appUrl('admin/financeiro'),
+                'Ver Notas Fiscais'
             );
             if ($cliente) {
                 \app\Services\AdminMirrorNotifier::notifyClient(
-                    $cliente,
+                    (string)($cliente['nome'] ?? 'Cliente'),
+                    (string)($cliente['email'] ?? ''),
+                    (string)($cliente['telefone'] ?? ''),
                     'Sua Nota Fiscal #' . $dados['numero_nf'] . ' está disponível — DevSolutio',
                     '<p>A sua <strong>' . Security::esc($dados['tipo_nf']) . ' #' . Security::esc($dados['numero_nf']) . '</strong> no valor de <strong>R$ ' . number_format((float)$dados['valor'], 2, ',', '.') . '</strong> já está disponível para download no Portal do Cliente.</p>'
                         . '<p><a href="' . Security::esc($linkNotas) . '" style="display:inline-block;padding:10px 18px;background:#059669;color:#fff;text-decoration:none;border-radius:6px;font-weight:bold;">Baixar Nota Fiscal (PDF/XML)</a></p>',
@@ -1461,8 +1794,165 @@ class AdminController extends Controller {
             'empresa' => $configModel->getCompanyInfo(),
             'fornecedores' => $configModel->getAllSuppliers(),
             'ativos' => $configModel->getAllAssets(),
+            'letterhead' => \app\Services\DocumentPrintService::resolveLetterheadFile(),
+            'letterhead_url' => \app\Services\DocumentPrintService::letterheadPublicUrl(),
             'csrf_token' => Security::generateCsrfToken()
         ]);
+    }
+
+    public function salvarPapelTimbrado() {
+        $this->requirePost();
+
+        if (!\Config\AuthMiddleware::isAdmin()) {
+            $this->flash('error', 'Apenas administradores podem alterar o papel timbrado.');
+            $this->redirect('/admin/configuracoes');
+        }
+
+        if (empty($_FILES['papel_timbrado']['name']) || ($_FILES['papel_timbrado']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+            $this->flash('error', 'Selecione uma imagem PNG, JPG ou JPEG válida para o papel timbrado.');
+            $this->redirect('/admin/configuracoes');
+        }
+
+        $file = $_FILES['papel_timbrado'];
+        if (($file['size'] ?? 0) > 10 * 1024 * 1024) {
+            $this->flash('error', 'O arquivo do papel timbrado excede o limite de 10 MB.');
+            $this->redirect('/admin/configuracoes');
+        }
+
+        $allowed = ['image/jpeg' => 'jpg', 'image/png' => 'png'];
+        $finfo = finfo_open(FILEINFO_MIME_TYPE);
+        $mime = $finfo ? finfo_file($finfo, $file['tmp_name']) : '';
+        if ($finfo) {
+            finfo_close($finfo);
+        }
+        $imgInfo = @getimagesize($file['tmp_name']);
+        if (!isset($allowed[$mime]) || $imgInfo === false || empty($imgInfo[0]) || empty($imgInfo[1])) {
+            $this->flash('error', 'Arquivo inválido. Envie apenas imagens PNG, JPG ou JPEG válidas.');
+            $this->redirect('/admin/configuracoes');
+        }
+
+        $root = dirname(APP_PATH);
+        $destDir = $root . '/uploads/letterhead';
+        if (!is_dir($destDir)) {
+            @mkdir($destDir, 0755, true);
+        }
+        $lhHtaccess = $destDir . '/.htaccess';
+        if (!is_file($lhHtaccess)) {
+            @file_put_contents($lhHtaccess, "Options -Indexes\n<FilesMatch \"\\.(php[0-9]?|phtml|phar|pl|py|cgi|sh|exe)$\">\n    Require all denied\n</FilesMatch>\n");
+        }
+
+        $newName = 'papel_timbrado_' . bin2hex(random_bytes(8)) . '.' . $allowed[$mime];
+        $destAbs = $destDir . '/' . $newName;
+        if (!move_uploaded_file($file['tmp_name'], $destAbs)) {
+            $this->flash('error', 'Não foi possível salvar o arquivo do papel timbrado no servidor.');
+            $this->redirect('/admin/configuracoes');
+        }
+
+        $configModel = new ConfigModel();
+        $anterior = $configModel->getLetterheadRelativePath();
+        $novoRel = 'uploads/letterhead/' . $newName;
+
+        if ($configModel->updateLetterhead($novoRel)) {
+            if ($anterior && $anterior !== $novoRel && preg_match('#^uploads/letterhead/[A-Za-z0-9_\-\.]+$#', $anterior)) {
+                $oldAbs = $root . '/' . $anterior;
+                if (is_file($oldAbs)) {
+                    @unlink($oldAbs);
+                }
+            }
+            \app\Services\DocumentPrintService::clearLetterheadCache();
+            $this->flash('success', 'Novo papel timbrado salvo! Todos os documentos impressos e PDFs do sistema já utilizarão esta imagem.');
+        } else {
+            @unlink($destAbs);
+            $this->flash('error', 'Erro ao registrar o novo papel timbrado no banco de dados.');
+        }
+
+        $this->redirect('/admin/configuracoes#secao-papel-timbrado');
+    }
+
+    public function restaurarPapelTimbrado() {
+        $this->requirePost();
+
+        if (!\Config\AuthMiddleware::isAdmin()) {
+            $this->flash('error', 'Apenas administradores podem restaurar o papel timbrado.');
+            $this->redirect('/admin/configuracoes');
+        }
+
+        $configModel = new ConfigModel();
+        $anterior = $configModel->getLetterheadRelativePath();
+        $configModel->updateLetterhead(null);
+
+        if ($anterior && preg_match('#^uploads/letterhead/[A-Za-z0-9_\-\.]+$#', $anterior)) {
+            $oldAbs = dirname(APP_PATH) . '/' . $anterior;
+            if (is_file($oldAbs)) {
+                @unlink($oldAbs);
+            }
+        }
+
+        \app\Services\DocumentPrintService::clearLetterheadCache();
+        $this->flash('success', 'Papel timbrado restaurado para o modelo padrão oficial da DevSolutio.');
+        $this->redirect('/admin/configuracoes#secao-papel-timbrado');
+    }
+
+    public function imprimirInformacoesCliente($id) {
+        $userModel = new UserModel();
+        $cliente = $userModel->getUserById((int)$id);
+        if (!$cliente || $cliente['perfil'] !== 'cliente' || !empty($cliente['deleted_at'])) {
+            http_response_code(404);
+            exit('Cliente não encontrado.');
+        }
+
+        $isInternal = (($_GET['tipo'] ?? '') === 'internas');
+        if ($isInternal && !\Config\AuthMiddleware::canAccessClientInternalNotes()) {
+            http_response_code(403);
+            exit('Sem permissão para visualizar observações internas.');
+        }
+
+        $htmlContent = $isInternal
+            ? (string)($cliente['observacoes_internas'] ?? '')
+            : (string)($cliente['informacoes_cliente'] ?? '');
+        $title = $isInternal
+            ? 'Observações Internas — ' . ($cliente['nome'] ?? '')
+            : 'Informações, Senhas e Controles de Acesso — ' . ($cliente['nome'] ?? '');
+        $subtitle = 'Cliente #' . (int)$cliente['id'] . ' · CPF/CNPJ: ' . ($cliente['cpf_cnpj'] ?? '-') . ' · Emissão: ' . date('d/m/Y H:i');
+        $body = \app\Services\DocumentPrintService::buildInformacoesAcessoBody($cliente, $htmlContent, $isInternal);
+        $pdfUrl = BASE_URL . '/admin/pdfInformacoesCliente/' . (int)$cliente['id'] . ($isInternal ? '?tipo=internas' : '');
+
+        echo \app\Services\DocumentPrintService::renderDocumentHtml(
+            $title,
+            $subtitle,
+            $body,
+            $pdfUrl,
+            false,
+            BASE_URL . '/admin/editarCliente/' . (int)$cliente['id']
+        );
+        exit;
+    }
+
+    public function pdfInformacoesCliente($id) {
+        $userModel = new UserModel();
+        $cliente = $userModel->getUserById((int)$id);
+        if (!$cliente || $cliente['perfil'] !== 'cliente' || !empty($cliente['deleted_at'])) {
+            http_response_code(404);
+            exit('Cliente não encontrado.');
+        }
+
+        $isInternal = (($_GET['tipo'] ?? '') === 'internas');
+        if ($isInternal && !\Config\AuthMiddleware::canAccessClientInternalNotes()) {
+            http_response_code(403);
+            exit('Sem permissão para exportar observações internas.');
+        }
+
+        $htmlContent = $isInternal
+            ? (string)($cliente['observacoes_internas'] ?? '')
+            : (string)($cliente['informacoes_cliente'] ?? '');
+        $title = $isInternal
+            ? 'Observações Internas — ' . ($cliente['nome'] ?? '')
+            : 'Informações, Senhas e Controles de Acesso — ' . ($cliente['nome'] ?? '');
+        $subtitle = 'Cliente #' . (int)$cliente['id'] . ' · CPF/CNPJ: ' . ($cliente['cpf_cnpj'] ?? '-') . ' · Emissão: ' . date('d/m/Y H:i');
+        $body = \app\Services\DocumentPrintService::buildInformacoesAcessoBody($cliente, $htmlContent, $isInternal);
+        $fname = ($isInternal ? 'Observacoes_Internas_' : 'Informacoes_Acessos_') . (int)$cliente['id'] . '.pdf';
+
+        \app\Services\DocumentPrintService::streamPdf($fname, $title, $subtitle, $body);
     }
 
     public function empresa() {
@@ -1722,7 +2212,7 @@ class AdminController extends Controller {
             $body,
             BASE_URL . '/admin/pdfChamado/' . (int)$id,
             false,
-            BASE_URL . '/admin/verChamado/' . (int)$id
+            BASE_URL . '/admin/editarChamado/' . (int)$id
         );
         exit;
     }
@@ -1843,18 +2333,16 @@ class AdminController extends Controller {
 
     // ==================== Configurações de Mensagens Automáticas ====================
     public function mensagensAutomaticas() {
-        $pdo = \Config\Database::connection();
-        $rows = $pdo->query("SELECT * FROM mensagens_automaticas_config ORDER BY id ASC")->fetchAll();
+        $repo = new \Modules\AgenteNotificacoes\Repositories\NotificacaoRepository();
         $this->view('admin/mensagens_automaticas', [
             'title'      => 'Configurações de Mensagens Automáticas',
-            'mensagens'  => $rows,
+            'mensagens'  => $repo->listMessageTemplates(),
             'csrf_token' => Security::generateCsrfToken(),
         ]);
     }
 
     public function salvarMensagensAutomaticas() {
         $this->requirePost();
-        $pdo = \Config\Database::connection();
         $chave = Security::sanitizeInput($_POST['chave'] ?? '');
         $assunto = Security::sanitizeInput($_POST['assunto_email'] ?? '');
         $corpo = trim((string)($_POST['corpo_mensagem'] ?? ''));
@@ -1866,22 +2354,15 @@ class AdminController extends Controller {
             $this->redirect('/admin/mensagensAutomaticas');
         }
 
-        $stmt = $pdo->prepare("
-            UPDATE mensagens_automaticas_config
-            SET assunto_email = :assunto,
-                template_mensagem = :corpo,
-                ativo = :ativo,
-                cooldown_horas = :cooldown,
-                updated_by = :uid
-            WHERE chave = :chave
-        ");
-        $stmt->bindValue(':assunto', $assunto);
-        $stmt->bindValue(':corpo', $corpo);
-        $stmt->bindValue(':ativo', $ativo, \PDO::PARAM_INT);
-        $stmt->bindValue(':cooldown', $cooldown, \PDO::PARAM_INT);
-        $stmt->bindValue(':uid', (int)($_SESSION['user_id'] ?? 0), \PDO::PARAM_INT);
-        $stmt->bindValue(':chave', $chave);
-        $stmt->execute();
+        $repo = new \Modules\AgenteNotificacoes\Repositories\NotificacaoRepository();
+        $repo->saveMessageTemplate(
+            $chave,
+            $assunto,
+            $corpo,
+            $ativo,
+            $cooldown,
+            !empty($_SESSION['user_id']) ? (int)$_SESSION['user_id'] : null
+        );
 
         $this->flash('success', 'Mensagem automática "' . $chave . '" atualizada com sucesso!');
         $this->redirect('/admin/mensagensAutomaticas');
@@ -1953,20 +2434,35 @@ class AdminController extends Controller {
             $avulsoModel = new AvulsoServiceModel();
             $avId = $avulsoModel->createService($dados);
             $cliente = (new UserModel())->getUserById($dados['cliente_id']);
+            $valorFmt = 'R$ ' . number_format($valor, 2, ',', '.');
             \app\Services\AdminMirrorNotifier::notifyAdmin(
                 'Novo Serviço Avulso #' . $avId . ' — ' . ($cliente['nome'] ?? ''),
-                'Serviço Avulso Cadastrado',
                 [
                     'Protocolo' => '#' . $avId,
                     'Cliente'   => $cliente['nome'] ?? '-',
                     'Descrição' => $dados['descricao'],
-                    'Valor'     => 'R$ ' . number_format($valor, 2, ',', '.'),
+                    'Valor'     => $valorFmt,
+                    'Data'      => date('d/m/Y', strtotime($dados['data_servico'])),
                 ],
-                \Config\Env::appUrl('admin/servicosAvulsos')
+                \Config\Env::appUrl('admin/servicosAvulsos'),
+                'Abrir Serviços Avulsos'
             );
-            $_SESSION['success'] = 'Serviço avulso cadastrado com sucesso!';
+            if ($cliente) {
+                $linkPortal = \Config\Env::appUrl('client/servicosAvulsos');
+                \app\Services\AdminMirrorNotifier::notifyClient(
+                    (string)($cliente['nome'] ?? 'Cliente'),
+                    (string)($cliente['email'] ?? ''),
+                    (string)($cliente['telefone'] ?? ''),
+                    'Serviço Avulso #' . $avId . ' Registrado — DevSolutio',
+                    '<p>Um novo serviço avulso (<strong>#' . (int)$avId . '</strong>) no valor de <strong>' . $valorFmt . '</strong> foi registrado em seu cadastro:</p>'
+                        . '<p>' . nl2br(Security::esc($dados['descricao'])) . '</p>'
+                        . '<p><a href="' . Security::esc($linkPortal) . '" style="display:inline-block;padding:10px 18px;background:#1e3a8a;color:#fff;text-decoration:none;border-radius:6px;font-weight:bold;">Visualizar e Aprovar no Portal</a></p>',
+                    "Olá " . ($cliente['nome'] ?? '') . "! Novo serviço avulso #" . $avId . " (" . $valorFmt . ") registrado na DevSolutio. Acompanhe no portal: " . $linkPortal
+                );
+            }
+            $this->flash('success', 'Serviço avulso #' . $avId . ' cadastrado com sucesso!');
         } else {
-            $_SESSION['error'] = 'Preencha todos os campos obrigatórios.';
+            $this->flash('error', 'Preencha cliente, descrição e um valor maior que zero.');
         }
 
         $this->redirect('/admin/servicosAvulsos');

@@ -16,11 +16,16 @@ $inputClass = 'w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:
         <input type="hidden" name="csrf_token" value="<?= Security::esc($csrf_token) ?>">
 
         <div>
-            <label for="cliente_id" class="block text-sm font-medium text-gray-700 mb-1">Cliente *</label>
+            <div class="flex items-center justify-between mb-1">
+                <label for="cliente_id" class="block text-sm font-medium text-gray-700">Cliente *</label>
+                <button type="button" onclick="window.openQuickClientModal('#cliente_id')" class="text-xs font-semibold text-corpBlue-600 hover:underline">
+                    <i class="fas fa-user-plus mr-0.5"></i> + Novo Cliente
+                </button>
+            </div>
             <select id="cliente_id" name="cliente_id" required class="<?= $inputClass ?>">
                 <option value="">Selecione um cliente...</option>
                 <?php foreach ($clientes as $cliente): ?>
-                    <option value="<?= (int)$cliente['id'] ?>"><?= Security::esc($cliente['nome']) ?></option>
+                    <option value="<?= (int)$cliente['id'] ?>"><?= Security::esc($cliente['nome']) ?><?= !empty($cliente['cpf_cnpj']) ? ' (' . Security::esc($cliente['cpf_cnpj']) . ')' : '' ?></option>
                 <?php endforeach; ?>
             </select>
         </div>

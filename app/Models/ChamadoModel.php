@@ -36,17 +36,58 @@ class ChamadoModel extends Model {
         return $stmt->fetch()['total'];
     }
 
+    public const PRIORIDADES = [
+        'baixa'   => 'Baixa',
+        'normal'  => 'Normal',
+        'alta'    => 'Alta',
+        'urgente' => 'Urgente / Crítica',
+    ];
+
+    public const CATEGORIAS = [
+        'Suporte Técnico',
+        'Infraestrutura e Redes',
+        'Hardware / Bancada',
+        'Sistemas / Engenharia de Software',
+        'Segurança e Acessos',
+        'Marketing Digital',
+        'Financeiro / Comercial',
+        'Outro',
+    ];
+
     /**
-     * Retorna todos os chamados do sistema (Para Admin)
+     * Retorna todos os chamados do sistema (Para Equipe DevSolutio) com filtros opcionais.
      */
-    public function getAllChamados() {
-        $stmt = $this->db->query("
-            SELECT t.*, u.nome as cliente_nome, u.telefone as cliente_telefone, tec.nome as tecnico_nome 
-            FROM tickets t 
-            JOIN users u ON t.cliente_id = u.id
-            LEFT JOIN users tec ON t.tecnico_id = tec.id
-            ORDER BY t.created_at DESC
-        ");
+    public function getAllChamados(?string $status = null, ?string $prioridade = null) {
+        $select = "SELECT t.*, u.nome as cliente_nome, u.telefone as cliente_telefone, tec.nome as tecnico_nome";
+        $joins = " FROM tickets t JOIN users u ON t.cliente_id = u.id LEFT JOIN users tec ON t.tecnico_id = tec.id";
+
+        if ($this->hasTicketColumn('asset_id')) {
+            $select .= ", a.nome_equipamento as asset_nome, a.tag_patrimonio as asset_tag";
+            $joins .= " LEFT JOIN assets a ON t.asset_id = a.id";
+        }
+        if ($this->hasTicketColumn('os_id')) {
+            $select .= ", o.codigo_os as os_codigo";
+            $joins .= " LEFT JOIN os_ordens o ON t.os_id = o.id";
+        }
+        if ($this->hasTicketColumn('aberto_por_user_id')) {
+            $select .= ", ab.nome as aberto_por_nome";
+            $joins .= " LEFT JOIN users ab ON t.aberto_por_user_id = ab.id";
+        }
+
+        $where = [];
+        $params = [];
+        if ($status !== null && $status !== '') {
+            $where[] = "t.status = :status";
+            $params[':status'] = $status;
+        }
+        if ($prioridade !== null && $prioridade !== '' && $this->hasTicketColumn('prioridade')) {
+            $where[] = "t.prioridade = :prioridade";
+            $params[':prioridade'] = $prioridade;
+        }
+
+        $sql = $select . $joins . (!empty($where) ? ' WHERE ' . implode(' AND ', $where) : '') . " ORDER BY t.created_at DESC, t.id DESC";
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute($params);
         return $stmt->fetchAll();
     }
 
@@ -61,22 +102,52 @@ class ChamadoModel extends Model {
     }
 
     /**
-     * Cria um novo chamado no banco
+     * Cria um novo chamado no banco (suportando abertura pelo Cliente ou pela Equipe Interna DevSolutio).
      */
     public function createTicket($data) {
-        $stmt = $this->db->prepare("
-            INSERT INTO tickets (cliente_id, asset_id, aberto_por_user_id, tipo_servico, descricao, status) 
-            VALUES (:cliente_id, :asset_id, :aberto_por_user_id, :tipo_servico, :descricao, 'aberto')
-        ");
+        $cols = ['cliente_id', 'tipo_servico', 'descricao', 'status'];
+        $vals = [
+            'cliente_id'   => (int)$data['cliente_id'],
+            'tipo_servico' => (string)$data['tipo_servico'],
+            'descricao'    => (string)$data['descricao'],
+            'status'       => (string)($data['status'] ?? 'aberto'),
+        ];
 
-        $assetId = !empty($data['asset_id']) ? (int)$data['asset_id'] : null;
-        $abertoPor = !empty($data['aberto_por_user_id']) ? (int)$data['aberto_por_user_id'] : null;
+        $optionalMap = [
+            'asset_id'           => !empty($data['asset_id']) ? (int)$data['asset_id'] : null,
+            'os_id'              => !empty($data['os_id']) ? (int)$data['os_id'] : null,
+            'aberto_por_user_id' => !empty($data['aberto_por_user_id']) ? (int)$data['aberto_por_user_id'] : null,
+            'solicitante_nome'   => isset($data['solicitante_nome']) && trim((string)$data['solicitante_nome']) !== '' ? trim((string)$data['solicitante_nome']) : null,
+            'categoria'          => isset($data['categoria']) && trim((string)$data['categoria']) !== '' ? trim((string)$data['categoria']) : 'Suporte Técnico',
+            'prioridade'         => isset($data['prioridade']) && array_key_exists((string)$data['prioridade'], self::PRIORIDADES) ? (string)$data['prioridade'] : 'normal',
+            'atendimento'        => isset($data['atendimento']) && in_array((string)$data['atendimento'], ['remoto', 'presencial'], true) ? (string)$data['atendimento'] : null,
+            'tecnico_id'         => !empty($data['tecnico_id']) ? (int)$data['tecnico_id'] : null,
+            'programador_id'     => !empty($data['programador_id']) ? (int)$data['programador_id'] : null,
+            'engenheiro_id'      => !empty($data['engenheiro_id']) ? (int)$data['engenheiro_id'] : null,
+        ];
 
-        $stmt->bindValue(':cliente_id', (int)$data['cliente_id'], PDO::PARAM_INT);
-        $stmt->bindValue(':asset_id', $assetId, $assetId === null ? PDO::PARAM_NULL : PDO::PARAM_INT);
-        $stmt->bindValue(':aberto_por_user_id', $abertoPor, $abertoPor === null ? PDO::PARAM_NULL : PDO::PARAM_INT);
-        $stmt->bindValue(':tipo_servico', $data['tipo_servico']);
-        $stmt->bindValue(':descricao', $data['descricao']);
+        foreach ($optionalMap as $col => $val) {
+            if ($this->hasTicketColumn($col)) {
+                $cols[] = $col;
+                $vals[$col] = $val;
+            }
+        }
+
+        $placeholders = array_map(static fn(string $c): string => ':' . $c, $cols);
+        $stmt = $this->db->prepare(
+            'INSERT INTO tickets (' . implode(', ', $cols) . ') VALUES (' . implode(', ', $placeholders) . ')'
+        );
+
+        foreach ($cols as $c) {
+            $v = $vals[$c];
+            if ($v === null) {
+                $stmt->bindValue(':' . $c, null, PDO::PARAM_NULL);
+            } elseif (is_int($v)) {
+                $stmt->bindValue(':' . $c, $v, PDO::PARAM_INT);
+            } else {
+                $stmt->bindValue(':' . $c, (string)$v);
+            }
+        }
 
         if ($stmt->execute()) {
             return $this->db->lastInsertId();
@@ -142,14 +213,29 @@ class ChamadoModel extends Model {
             $joins .= " LEFT JOIN users eng ON t.engenheiro_id = eng.id";
         }
 
+        if ($this->hasTicketColumn('asset_id')) {
+            $select .= ", a.nome_equipamento as asset_nome, a.tag_patrimonio as asset_tag";
+            $joins .= " LEFT JOIN assets a ON t.asset_id = a.id";
+        }
+
+        if ($this->hasTicketColumn('os_id')) {
+            $select .= ", o.codigo_os as os_codigo";
+            $joins .= " LEFT JOIN os_ordens o ON t.os_id = o.id";
+        }
+
+        if ($this->hasTicketColumn('aberto_por_user_id')) {
+            $select .= ", ab.nome as aberto_por_nome";
+            $joins .= " LEFT JOIN users ab ON t.aberto_por_user_id = ab.id";
+        }
+
         $stmt = $this->db->prepare($select . " " . $joins . " WHERE t.id = :id");
-        $stmt->bindParam(':id', $id);
+        $stmt->bindValue(':id', (int)$id, PDO::PARAM_INT);
         $stmt->execute();
         return $stmt->fetch();
     }
 
     /**
-     * Atualiza dados avançados do chamado pelo Admin (Atribuição, Valores, Pagamento)
+     * Atualiza dados avançados do chamado pela Equipe Interna (Atribuição, ITSM, Patrimônio/OS, Valores, Pagamento)
      */
     public function atualizarChamadoAdmin($id, $dados) {
         $updatableColumns = [
@@ -157,6 +243,13 @@ class ChamadoModel extends Model {
             'programador_id',
             'engenheiro_id',
             'status',
+            'prioridade',
+            'categoria',
+            'solicitante_nome',
+            'tipo_servico',
+            'atendimento',
+            'asset_id',
+            'os_id',
             'relatorio_final',
             'valor_pecas',
             'valor_mao_obra',
@@ -166,12 +259,12 @@ class ChamadoModel extends Model {
         ];
 
         $sets = [];
-        $params = [':id' => $id];
+        $params = [':id' => (int)$id];
 
         foreach ($updatableColumns as $column) {
-            if ($this->hasTicketColumn($column)) {
+            if (array_key_exists($column, $dados) && $this->hasTicketColumn($column)) {
                 $sets[] = $column . ' = :' . $column;
-                $params[':' . $column] = $dados[$column] ?? null;
+                $params[':' . $column] = $dados[$column];
             }
         }
 
@@ -192,6 +285,80 @@ class ChamadoModel extends Model {
         $stmt = $this->db->prepare($query);
 
         return $stmt->execute($params);
+    }
+
+    /**
+     * Registra um evento na linha do tempo de atendimento do chamado (ticket_historico).
+     */
+    public function addHistory(
+        int $ticketId,
+        ?int $userId,
+        string $autorNome,
+        string $tipoEvento,
+        string $mensagem,
+        ?string $statusAnterior = null,
+        ?string $statusNovo = null
+    ): bool {
+        try {
+            $stmt = $this->db->prepare("
+                INSERT INTO ticket_historico (ticket_id, user_id, acao, status_anterior, status_novo, comentario)
+                VALUES (:tid, :uid, :acao, :st_ant, :st_nov, :msg)
+            ");
+            $stmt->bindValue(':tid', $ticketId, PDO::PARAM_INT);
+            $stmt->bindValue(':uid', $userId, $userId === null ? PDO::PARAM_NULL : PDO::PARAM_INT);
+            $stmt->bindValue(':acao', $tipoEvento);
+            $stmt->bindValue(':st_ant', $statusAnterior, $statusAnterior === null ? PDO::PARAM_NULL : PDO::PARAM_STR);
+            $stmt->bindValue(':st_nov', $statusNovo, $statusNovo === null ? PDO::PARAM_NULL : PDO::PARAM_STR);
+            $stmt->bindValue(':msg', $mensagem);
+            return $stmt->execute();
+        } catch (\Throwable $e) {
+            error_log('[ChamadoModel::addHistory] ' . $e->getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * Retorna o histórico completo de atendimento de um chamado.
+     */
+    public function getHistory(int $ticketId): array {
+        try {
+            $stmt = $this->db->prepare("
+                SELECT h.*,
+                       COALESCE(u.nome, 'Equipe DevSolutio') AS autor_nome,
+                       h.acao AS tipo_evento,
+                       h.comentario AS mensagem
+                FROM ticket_historico h
+                LEFT JOIN users u ON u.id = h.user_id
+                WHERE h.ticket_id = :tid
+                ORDER BY h.created_at DESC, h.id DESC
+            ");
+            $stmt->bindValue(':tid', $ticketId, PDO::PARAM_INT);
+            $stmt->execute();
+            return $stmt->fetchAll();
+        } catch (\Throwable $e) {
+            error_log('[ChamadoModel::getHistory] ' . $e->getMessage());
+            return [];
+        }
+    }
+
+    /**
+     * Retorna as Ordens de Serviço (os_ordens) de um cliente para vinculação ao chamado ITSM.
+     */
+    public function getOrdersByClient(int $clienteId): array {
+        try {
+            $stmt = $this->db->prepare("
+                SELECT id, codigo_os, marca, modelo, status
+                FROM os_ordens
+                WHERE cliente_id = :cid
+                ORDER BY id DESC
+                LIMIT 50
+            ");
+            $stmt->bindValue(':cid', $clienteId, PDO::PARAM_INT);
+            $stmt->execute();
+            return $stmt->fetchAll();
+        } catch (\Throwable $e) {
+            return [];
+        }
     }
 
     /**

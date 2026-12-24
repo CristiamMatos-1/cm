@@ -91,4 +91,12 @@ final class VendasRepository
             ORDER BY nome ASC
         ")->fetchAll();
     }
+
+    public function delete(int $id): bool
+    {
+        $stmt = $this->db->prepare("DELETE FROM vendas WHERE id = :id AND status NOT IN ('paga', 'entregue')");
+        $stmt->bindValue(':id', $id, PDO::PARAM_INT);
+        $stmt->execute();
+        return $stmt->rowCount() > 0;
+    }
 }
