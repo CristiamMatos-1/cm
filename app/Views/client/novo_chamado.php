@@ -25,6 +25,23 @@
         </div>
 
         <div class="mb-5">
+            <div class="flex items-center justify-between mb-1">
+                <label for="asset_id" class="block text-sm font-medium text-gray-700">Vincular Equipamento / Patrimônio (Opcional)</label>
+                <a href="<?= BASE_URL ?>/client/patrimonio" class="text-xs text-corpBlue-600 hover:underline">+ Gerenciar Patrimônio</a>
+            </div>
+            <select id="asset_id" name="asset_id" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-corpBlue-500 outline-none bg-white">
+                <option value="">Nenhum equipamento específico...</option>
+                <?php foreach (($ativos ?? []) as $at): ?>
+                    <option value="<?= (int)$at['id'] ?>" <?= (int)($selectedAssetId ?? 0) === (int)$at['id'] ? 'selected' : '' ?>>
+                        <?= htmlspecialchars($at['nome_equipamento']) ?>
+                        <?= !empty($at['tag_patrimonio']) ? ' [' . htmlspecialchars($at['tag_patrimonio']) . ']' : '' ?>
+                        <?= !empty($at['numero_serie']) ? ' — S/N: ' . htmlspecialchars($at['numero_serie']) : '' ?>
+                    </option>
+                <?php endforeach; ?>
+            </select>
+        </div>
+
+        <div class="mb-5">
             <label for="descricao" class="block text-sm font-medium text-gray-700 mb-1">Descreva o seu problema detalhadamente</label>
             <textarea id="descricao" name="descricao" rows="5" required placeholder="Ex: Meu notebook não está ligando, a tela fica preta e faz um bipe contínuo..." class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-corpBlue-500 outline-none"></textarea>
         </div>

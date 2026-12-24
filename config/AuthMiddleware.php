@@ -98,6 +98,47 @@ final class AuthMiddleware
     }
 
     /**
+     * Retorna o ID da conta-empresa dona dos recursos do cliente.
+     * Para contas principais retorna o próprio user_id; para subcontas (funcionários de CNPJ) retorna parent_client_id.
+     */
+    public static function ownerClientId(): ?int
+    {
+        if (!self::check()) {
+            return null;
+        }
+        $parentId = (int)($_SESSION['parent_client_id'] ?? 0);
+        if (self::isCliente() && $parentId > 0) {
+            return $parentId;
+        }
+        return self::userId();
+    }
+
+    public static function isSubaccount(): bool
+    {
+        return self::isCliente() && (int)($_SESSION['parent_client_id'] ?? 0) > 0;
+    }
+
+    /**
+     * Permissões configuráveis de subcontas (funcionários de CNPJ).
+     * Conta principal do cliente possui acesso integral ao portal.
+     */
+    public static function hasClientPermission(string $permission): bool
+    {
+        if (!self::isCliente()) {
+            return self::isStaff();
+        }
+        if (!self::isSubaccount()) {
+            return true;
+        }
+        $perms = $_SESSION['subconta_permissoes'] ?? [];
+        if (is_string($perms)) {
+            $decoded = json_decode($perms, true);
+            $perms = is_array($decoded) ? $decoded : [];
+        }
+        return in_array($permission, (array)$perms, true);
+    }
+
+    /**
      * Somente Superadministrador, Administrador e Engenheiro têm acesso às anotações internas do Cliente.
      */
     public static function canAccessClientInternalNotes(): bool
@@ -214,12 +255,12 @@ final class AuthMiddleware
     }
 
     /**
-     * Garante que um cliente só visualize/altere recursos cujo cliente_id seja igual ao seu próprio ID.
+     * Garante que um cliente (ou subconta vinculada ao CNPJ) só visualize/altere recursos da sua própria conta.
      */
     public static function assertClientOwnership(int $resourceClientId): void
     {
         self::requireAuth();
-        if (self::isCliente() && self::userId() !== $resourceClientId) {
+        if (self::isCliente() && self::ownerClientId() !== $resourceClientId) {
             self::deny(403, 'Acesso negado a recurso de outro cliente.', '/client');
         }
     }

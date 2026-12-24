@@ -18,6 +18,7 @@ final class ModuleRegistry
             'assistencia-tecnica' => \Modules\AssistenciaTecnica\Controllers\AssistenciaController::class,
             'pagamentos'          => \Modules\Pagamentos\Controllers\PagamentosController::class,
             'agente-notificacoes' => \Modules\AgenteNotificacoes\Controllers\AgenteController::class,
+            'vendas'              => \Modules\Vendas\Controllers\VendasController::class,
         ];
     }
 
@@ -36,17 +37,33 @@ final class ModuleRegistry
         $role = AuthMiddleware::role();
 
         if ($role === AuthMiddleware::ROLE_CLIENTE) {
-            return [
+            $menu = [
                 ['href' => '/client', 'icon' => 'fa-home', 'label' => 'Meu Painel', 'section' => 'Principal', 'match' => ['/client', '/client/index']],
-                ['href' => '/client/perfil', 'icon' => 'fa-id-card', 'label' => 'Meu Perfil', 'section' => 'Principal', 'match' => ['/client/perfil']],
-                ['href' => '/m/marketing', 'icon' => 'fa-bullhorn', 'label' => 'Projetos Marketing', 'section' => 'Serviços', 'match' => ['/m/marketing']],
-                ['href' => '/m/assistencia-tecnica', 'icon' => 'fa-laptop-medical', 'label' => 'Assistência Técnica (OS)', 'section' => 'Serviços', 'match' => ['/m/assistencia-tecnica']],
-                ['href' => '/client/chamados', 'icon' => 'fa-ticket-alt', 'label' => 'Meus Chamados', 'section' => 'Serviços', 'match' => ['/client/chamados', '/client/verchamado', '/client/novochamado']],
-                ['href' => '/client/orcamentos', 'icon' => 'fa-hand-holding-usd', 'label' => 'Meus Orçamentos', 'section' => 'Serviços', 'match' => ['/client/orcamentos']],
-                ['href' => '/m/pagamentos', 'icon' => 'fa-credit-card', 'label' => 'Pagamentos', 'section' => 'Financeiro', 'match' => ['/m/pagamentos']],
-                ['href' => '/client/contratos', 'icon' => 'fa-file-signature', 'label' => 'Contratos & NF', 'section' => 'Financeiro', 'match' => ['/client/contratos']],
-                ['href' => '/client/patrimonio', 'icon' => 'fa-desktop', 'label' => 'Meu Patrimônio', 'section' => 'Outros', 'match' => ['/client/patrimonio']],
+                ['href' => '/client/perfil', 'icon' => 'fa-id-card', 'label' => 'Meu Perfil & Senha', 'section' => 'Principal', 'match' => ['/client/perfil', '/client/equipe']],
             ];
+            if (AuthMiddleware::hasClientPermission('abrir_chamados')) {
+                $menu[] = ['href' => '/client/chamados', 'icon' => 'fa-ticket-alt', 'label' => 'Meus Chamados', 'section' => 'Atendimento', 'match' => ['/client/chamados', '/client/verchamado', '/client/novochamado']];
+            }
+            if (AuthMiddleware::hasClientPermission('ver_os')) {
+                $menu[] = ['href' => '/m/assistencia-tecnica', 'icon' => 'fa-laptop-medical', 'label' => 'Ordens de Serviço (OS)', 'section' => 'Atendimento', 'match' => ['/m/assistencia-tecnica']];
+            }
+            if (AuthMiddleware::hasClientPermission('ver_projetos')) {
+                $menu[] = ['href' => '/m/marketing', 'icon' => 'fa-bullhorn', 'label' => 'Marketing Digital', 'section' => 'Projetos & Serviços', 'match' => ['/m/marketing']];
+                $menu[] = ['href' => '/client/projetos', 'icon' => 'fa-code', 'label' => 'Eng. de Software', 'section' => 'Projetos & Serviços', 'match' => ['/client/projetos']];
+            }
+            $menu[] = ['href' => '/client/servicosAvulsos', 'icon' => 'fa-concierge-bell', 'label' => 'Serviços Avulsos', 'section' => 'Projetos & Serviços', 'match' => ['/client/servicosavulsos']];
+            $menu[] = ['href' => '/client/orcamentos', 'icon' => 'fa-hand-holding-usd', 'label' => 'Orçamentos', 'section' => 'Projetos & Serviços', 'match' => ['/client/orcamentos']];
+            $menu[] = ['href' => '/m/vendas', 'icon' => 'fa-shopping-bag', 'label' => 'Compras / Vendas', 'section' => 'Projetos & Serviços', 'match' => ['/m/vendas']];
+
+            if (AuthMiddleware::hasClientPermission('ver_financeiro')) {
+                $menu[] = ['href' => '/client/contratos', 'icon' => 'fa-file-signature', 'label' => 'Contratos', 'section' => 'Financeiro & NF', 'match' => ['/client/contratos']];
+                $menu[] = ['href' => '/client/notas', 'icon' => 'fa-file-invoice', 'label' => 'Notas Fiscais (PDF/XML)', 'section' => 'Financeiro & NF', 'match' => ['/client/notas']];
+                $menu[] = ['href' => '/m/pagamentos', 'icon' => 'fa-credit-card', 'label' => 'Pagamentos', 'section' => 'Financeiro & NF', 'match' => ['/m/pagamentos']];
+            }
+            if (AuthMiddleware::hasClientPermission('gerenciar_patrimonio')) {
+                $menu[] = ['href' => '/client/patrimonio', 'icon' => 'fa-desktop', 'label' => 'Meu Patrimônio', 'section' => 'Patrimônio', 'match' => ['/client/patrimonio']];
+            }
+            return $menu;
         }
 
         if (in_array($role, [AuthMiddleware::ROLE_TECNICO, AuthMiddleware::ROLE_ENGENHEIRO], true)) {
@@ -84,6 +101,7 @@ final class ModuleRegistry
                 ['href' => '/admin/dashboard', 'icon' => 'fa-chart-pie', 'label' => 'Dashboard', 'section' => 'Principal', 'match' => ['/admin', '/admin/index', '/admin/dashboard', '/dashboard']],
                 ['href' => '/m/marketing', 'icon' => 'fa-bullhorn', 'label' => 'Marketing Digital', 'section' => 'Módulos', 'match' => ['/m/marketing']],
                 ['href' => '/m/assistencia-tecnica', 'icon' => 'fa-laptop-medical', 'label' => 'Assistência Técnica (OS)', 'section' => 'Módulos', 'match' => ['/m/assistencia-tecnica']],
+                ['href' => '/m/vendas', 'icon' => 'fa-shopping-cart', 'label' => 'Vendas & Catálogo', 'section' => 'Módulos', 'match' => ['/m/vendas']],
                 ['href' => '/m/pagamentos', 'icon' => 'fa-credit-card', 'label' => 'Pagamentos Mercado Pago', 'section' => 'Módulos', 'match' => ['/m/pagamentos', '/m/pagamentos/index', '/m/pagamentos/nova', '/m/pagamentos/pagar']],
                 ['href' => '/m/agente-notificacoes', 'icon' => 'fa-bell', 'label' => 'Agente de Notificações', 'section' => 'Módulos', 'match' => ['/m/agente-notificacoes']],
                 ['href' => '/admin/chamados', 'icon' => 'fa-tasks', 'label' => 'Chamados ITSM', 'section' => 'Operação', 'match' => ['/admin/chamados', '/admin/editarchamado', '/admin/servicoavulso']],
@@ -95,7 +113,8 @@ final class ModuleRegistry
                 ['href' => '/admin/contabil', 'icon' => 'fa-file-invoice-dollar', 'label' => 'Financeiro Contábil', 'section' => 'Financeiro', 'match' => ['/admin/contabil']],
                 ['href' => '/admin/relatorios', 'icon' => 'fa-print', 'label' => 'Relatórios e Balanço', 'section' => 'Gestão', 'match' => ['/admin/relatorios']],
                 ['href' => '/admin/usuarios', 'icon' => 'fa-user-shield', 'label' => 'Usuários & Permissões', 'section' => 'Sistema', 'match' => ['/admin/usuarios', '/admin/novousuario', '/admin/editarusuario']],
-                ['href' => '/admin/configuracoes', 'icon' => 'fa-cogs', 'label' => 'Configurações', 'section' => 'Sistema', 'match' => ['/admin/configuracoes', '/admin/novoativo']],
+                ['href' => '/admin/mensagensAutomaticas', 'icon' => 'fa-robot', 'label' => 'Mensagens Automáticas', 'section' => 'Sistema', 'match' => ['/admin/mensagensautomaticas']],
+                ['href' => '/admin/configuracoes', 'icon' => 'fa-cogs', 'label' => 'Configurações & Patrimônio', 'section' => 'Sistema', 'match' => ['/admin/configuracoes', '/admin/novoativo']],
             ];
 
             // Exclusivo Superadministrador: painel de credenciais e meios do Mercado Pago

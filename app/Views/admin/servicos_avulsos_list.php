@@ -52,6 +52,8 @@ $labels = ['pendente' => 'Pendente', 'concluido' => 'Concluído', 'cancelado' =>
                         </td>
                         <td data-label="" class="cell-actions px-4 py-4 text-sm md:text-right">
                             <div class="flex items-center md:justify-end gap-3">
+                                <a href="<?= BASE_URL ?>/admin/imprimirServicoAvulso/<?= (int)$servico['id'] ?>" target="_blank" class="text-corpBlue-600 hover:text-corpBlue-800" title="Imprimir A4 Timbrado"><i class="fas fa-print"></i></a>
+                                <a href="<?= BASE_URL ?>/admin/pdfServicoAvulso/<?= (int)$servico['id'] ?>" class="text-red-600 hover:text-red-800" title="Baixar PDF Timbrado"><i class="fas fa-file-pdf"></i></a>
                                 <a href="<?= BASE_URL ?>/admin/editarServicoAvulso/<?= (int)$servico['id'] ?>" class="text-indigo-600 hover:text-indigo-900" title="Editar"><i class="fas fa-edit"></i></a>
                                 <form action="<?= BASE_URL ?>/admin/excluirServicoAvulso/<?= (int)$servico['id'] ?>" method="POST"
                                       data-confirm="O serviço avulso será excluído permanentemente." data-confirm-title="Excluir serviço?" data-confirm-button="Sim, excluir">

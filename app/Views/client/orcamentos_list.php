@@ -7,7 +7,7 @@ use app\Helpers\Security;
 
 <div class="mb-6">
     <h2 class="text-2xl font-bold text-gray-800">Meus Orçamentos</h2>
-    <p class="text-sm text-gray-500">Confira as propostas enviadas pela nossa equipe e responda com um clique.</p>
+    <p class="text-sm text-gray-500">Confira as propostas enviadas pela DevSolutio, imprima ou baixe em PDF timbrado e aprove com pagamento online ou "Pagar Depois".</p>
 </div>
 
 <?php if (empty($orcamentos)): ?>
@@ -18,8 +18,9 @@ use app\Helpers\Security;
 <?php else: ?>
     <div class="space-y-5">
         <?php foreach ($orcamentos as $o):
-            $pendente = $o['status'] === 'pendente';
+            $pendente = ($o['status'] ?? '') === 'pendente';
             $decisionText = UI::budgetDecisionText($o);
+            $mpId = !empty($o['mp_pagamento_id']) ? (int)$o['mp_pagamento_id'] : 0;
         ?>
         <article data-budget-card data-budget-id="<?= (int)$o['id'] ?>" data-status="<?= Security::esc($o['status']) ?>"
                  class="bg-white rounded-xl shadow-sm border <?= $pendente ? 'border-indigo-200 bg-indigo-50/40' : 'border-gray-100' ?> p-5 hover:shadow-md transition-shadow">
@@ -48,31 +49,84 @@ use app\Helpers\Security;
                 <?= Security::esc($o['descricao']) ?>
             </div>
 
-            <?php if ($o['status'] === 'rejeitado' && !empty($o['motivo_rejeicao'])): ?>
+            <?php if (($o['status'] ?? '') === 'rejeitado' && !empty($o['motivo_rejeicao'])): ?>
                 <p class="mt-3 text-sm text-red-700 bg-red-50 border border-red-100 rounded-lg p-3"><i class="fas fa-comment-dots mr-1"></i> <strong>Seu motivo:</strong> <?= Security::esc($o['motivo_rejeicao']) ?></p>
             <?php endif; ?>
 
-            <?php if ($pendente): ?>
-                <div class="flex flex-col-reverse sm:flex-row gap-3 sm:justify-end border-t border-gray-200 mt-4 pt-4">
-                    <form action="<?= BASE_URL ?>/client/responderOrcamento/<?= (int)$o['id'] ?>" method="POST" data-budget-decision-form data-decision="rejeitar" data-budget-ref="<?= (int)$o['id'] ?>" data-budget-title="<?= Security::esc($o['titulo']) ?>">
-                        <input type="hidden" name="csrf_token" value="<?= Security::esc($csrf_token) ?>">
-                        <input type="hidden" name="acao" value="rejeitar">
-                        <button type="submit" class="w-full sm:w-auto bg-white border border-red-500 text-red-600 hover:bg-red-50 px-4 py-2 rounded-lg text-sm font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-red-500">
-                            <i class="fas fa-times mr-1"></i> Recusar
-                        </button>
-                    </form>
-                    <form action="<?= BASE_URL ?>/client/responderOrcamento/<?= (int)$o['id'] ?>" method="POST" data-budget-decision-form data-decision="aprovar" data-budget-ref="<?= (int)$o['id'] ?>" data-budget-title="<?= Security::esc($o['titulo']) ?>">
-                        <input type="hidden" name="csrf_token" value="<?= Security::esc($csrf_token) ?>">
-                        <input type="hidden" name="acao" value="aprovar">
-                        <button type="submit" class="w-full sm:w-auto bg-green-600 text-white hover:bg-green-700 px-6 py-2 rounded-lg text-sm font-bold shadow-sm transition-colors focus:outline-none focus:ring-2 focus:ring-green-500">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 mt-4 pt-4">
+                <div class="flex flex-wrap gap-2">
+                    <a href="<?= BASE_URL ?>/client/imprimirOrcamento/<?= (int)$o['id'] ?>" target="_blank" class="bg-gray-100 hover:bg-gray-200 text-gray-800 px-3 py-2 rounded-lg text-xs font-semibold">
+                        <i class="fas fa-print mr-1"></i> Imprimir (A4)
+                    </a>
+                    <a href="<?= BASE_URL ?>/client/pdfOrcamento/<?= (int)$o['id'] ?>" class="bg-gray-100 hover:bg-gray-200 text-gray-800 px-3 py-2 rounded-lg text-xs font-semibold">
+                        <i class="fas fa-file-pdf text-red-600 mr-1"></i> Baixar em PDF
+                    </a>
+                </div>
+
+                <div class="flex flex-wrap gap-2">
+                    <?php if ($pendente && !empty($podeAprovar)): ?>
+                        <form action="<?= BASE_URL ?>/client/responderOrcamento/<?= (int)$o['id'] ?>" method="POST" onsubmit="return confirm('Confirma a recusa deste orçamento?');">
+                            <input type="hidden" name="csrf_token" value="<?= Security::esc($csrf_token) ?>">
+                            <input type="hidden" name="acao" value="rejeitar">
+                            <button type="submit" class="bg-white border border-red-500 text-red-600 hover:bg-red-50 px-4 py-2 rounded-lg text-sm font-semibold">
+                                <i class="fas fa-times mr-1"></i> Recusar
+                            </button>
+                        </form>
+                        <button type="button"
+                                onclick="abrirModalAprovarOrcamento(<?= (int)$o['id'] ?>, <?= htmlspecialchars(json_encode($o['titulo']), ENT_QUOTES, 'UTF-8') ?>, <?= htmlspecialchars(json_encode(UI::money($o['valor_total'])), ENT_QUOTES, 'UTF-8') ?>)"
+                                class="bg-green-600 text-white hover:bg-green-700 px-5 py-2 rounded-lg text-sm font-bold shadow-sm">
                             <i class="fas fa-check mr-1"></i> Aprovar Orçamento
                         </button>
-                    </form>
+                    <?php elseif (($o['status'] ?? '') === 'aprovado' && $mpId > 0): ?>
+                        <a href="<?= BASE_URL ?>/m/pagamentos/pagar/<?= $mpId ?>" class="bg-corpBlue-600 hover:bg-corpBlue-700 text-white px-5 py-2 rounded-lg text-sm font-bold shadow-sm">
+                            <i class="fas fa-credit-card mr-1"></i> Ir para Pagamento (Pix / Cartão / Boleto)
+                        </a>
+                    <?php endif; ?>
                 </div>
-            <?php endif; ?>
+            </div>
         </article>
         <?php endforeach; ?>
     </div>
 <?php endif; ?>
+
+<!-- Modal de Aprovação com Formas de Pagamento ou Pagar Depois -->
+<div id="modal-aprovar-orcamento" class="fixed inset-0 z-50 hidden bg-black/50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6">
+        <div class="flex items-start justify-between gap-3 mb-2">
+            <h3 class="text-lg font-bold text-gray-900"><i class="fas fa-check-circle text-green-600 mr-2"></i> Aprovar Orçamento</h3>
+            <button type="button" onclick="fecharModalAprovarOrcamento()" class="text-gray-400 hover:text-gray-600"><i class="fas fa-times"></i></button>
+        </div>
+        <p class="text-sm text-gray-600 mb-1" id="orc-modal-titulo"></p>
+        <p class="text-2xl font-extrabold text-corpBlue-900 mb-4" id="orc-modal-valor"></p>
+
+        <div class="bg-blue-50 border border-blue-100 rounded-xl p-3 text-xs text-blue-900 mb-4">
+            <i class="fas fa-shield-alt mr-1"></i> Ao aprovar, você pode pagar imediatamente via <strong>Pix, Cartão de Crédito ou Boleto (Mercado Pago)</strong> ou escolher <strong>Pagar Depois</strong> para manter a pendência em aberto.
+        </div>
+
+        <form id="form-aprovar-orcamento" method="POST" class="space-y-3">
+            <input type="hidden" name="csrf_token" value="<?= Security::esc($csrf_token) ?>">
+            <input type="hidden" name="acao" value="aprovar">
+            <button type="submit" name="modo_pagamento" value="agora" class="w-full flex items-center justify-center gap-2 bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-4 rounded-xl text-sm shadow">
+                <i class="fas fa-qrcode"></i> Aprovar e Pagar Agora (Pix / Cartão / Boleto)
+            </button>
+            <button type="submit" name="modo_pagamento" value="depois" class="w-full flex items-center justify-center gap-2 bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 font-semibold py-2.5 px-4 rounded-xl text-sm">
+                <i class="fas fa-clock"></i> Aprovar e Pagar Depois
+            </button>
+            <button type="button" onclick="fecharModalAprovarOrcamento()" class="w-full text-xs text-gray-500 hover:text-gray-800 py-1.5">Cancelar</button>
+        </form>
+    </div>
+</div>
+
+<script>
+function abrirModalAprovarOrcamento(id, titulo, valorFmt) {
+    document.getElementById('orc-modal-titulo').textContent = 'Orçamento #' + id + ' — ' + titulo;
+    document.getElementById('orc-modal-valor').textContent = valorFmt;
+    document.getElementById('form-aprovar-orcamento').action = '<?= BASE_URL ?>/client/responderOrcamento/' + id;
+    document.getElementById('modal-aprovar-orcamento').classList.remove('hidden');
+}
+function fecharModalAprovarOrcamento() {
+    document.getElementById('modal-aprovar-orcamento').classList.add('hidden');
+}
+</script>
 
 <?php require_once APP_PATH . '/Views/layout/footer.php'; ?>

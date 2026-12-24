@@ -65,14 +65,19 @@ class ChamadoModel extends Model {
      */
     public function createTicket($data) {
         $stmt = $this->db->prepare("
-            INSERT INTO tickets (cliente_id, tipo_servico, descricao, status) 
-            VALUES (:cliente_id, :tipo_servico, :descricao, 'aberto')
+            INSERT INTO tickets (cliente_id, asset_id, aberto_por_user_id, tipo_servico, descricao, status) 
+            VALUES (:cliente_id, :asset_id, :aberto_por_user_id, :tipo_servico, :descricao, 'aberto')
         ");
-        
-        $stmt->bindParam(':cliente_id', $data['cliente_id']);
-        $stmt->bindParam(':tipo_servico', $data['tipo_servico']);
-        $stmt->bindParam(':descricao', $data['descricao']);
-        
+
+        $assetId = !empty($data['asset_id']) ? (int)$data['asset_id'] : null;
+        $abertoPor = !empty($data['aberto_por_user_id']) ? (int)$data['aberto_por_user_id'] : null;
+
+        $stmt->bindValue(':cliente_id', (int)$data['cliente_id'], PDO::PARAM_INT);
+        $stmt->bindValue(':asset_id', $assetId, $assetId === null ? PDO::PARAM_NULL : PDO::PARAM_INT);
+        $stmt->bindValue(':aberto_por_user_id', $abertoPor, $abertoPor === null ? PDO::PARAM_NULL : PDO::PARAM_INT);
+        $stmt->bindValue(':tipo_servico', $data['tipo_servico']);
+        $stmt->bindValue(':descricao', $data['descricao']);
+
         if ($stmt->execute()) {
             return $this->db->lastInsertId();
         }

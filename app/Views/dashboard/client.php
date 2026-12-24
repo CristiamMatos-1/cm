@@ -1,52 +1,80 @@
 <?php require_once APP_PATH . '/Views/layout/header.php'; ?>
 
-<!-- Cards de Resumo -->
-<div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-6">
-    <div class="bg-white rounded-lg shadow-sm p-6 border-l-4 border-corpBlue-500">
+<!-- Cards de Acesso Rápido — Portal do Cliente DevSolutio -->
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+    <a href="<?= BASE_URL ?>/client/chamados" class="bg-white rounded-xl shadow-sm p-5 border-l-4 border-corpBlue-500 hover:shadow transition-shadow block">
         <div class="flex items-center justify-between">
             <div>
-                <p class="text-sm text-gray-500 font-medium">Meus Chamados</p>
-                <p class="text-3xl font-bold text-gray-800"><?= \app\Helpers\Security::esc($totalChamados) ?></p>
+                <p class="text-xs text-gray-500 font-semibold uppercase">Chamados</p>
+                <p class="text-2xl font-bold text-gray-800 mt-0.5"><?= (int)$totalChamados ?></p>
+                <span class="text-xs text-corpBlue-600 font-semibold">Abrir / Acompanhar &rarr;</span>
             </div>
-            <div class="p-3 bg-blue-50 text-corpBlue-600 rounded-full">
-                <i class="fas fa-ticket-alt text-xl"></i>
-            </div>
-        </div>
-    </div>
-
-    <div class="bg-white rounded-lg shadow-sm p-6 border-l-4 border-green-500">
-        <div class="flex items-center justify-between">
-            <div>
-                <p class="text-sm text-gray-500 font-medium">Contratos Ativos</p>
-                <p class="text-3xl font-bold text-gray-800"><?= (int)($contratosAtivos ?? 0) ?></p>
-            </div>
-            <div class="p-3 bg-green-50 text-green-600 rounded-full">
-                <i class="fas fa-file-signature text-xl"></i>
-            </div>
-        </div>
-    </div>
-
-    <a href="<?= BASE_URL ?>/m/marketing" class="bg-white rounded-lg shadow-sm p-6 border-l-4 border-indigo-500 hover:shadow transition-shadow block">
-        <div class="flex items-center justify-between">
-            <div>
-                <p class="text-sm text-gray-500 font-medium">Marketing Digital</p>
-                <p class="text-base font-bold text-indigo-700 mt-1">Ver Projetos &rarr;</p>
-            </div>
-            <div class="p-3 bg-indigo-50 text-indigo-600 rounded-full">
-                <i class="fas fa-bullhorn text-xl"></i>
-            </div>
+            <div class="p-3 bg-blue-50 text-corpBlue-600 rounded-full"><i class="fas fa-headset text-lg"></i></div>
         </div>
     </a>
 
-    <a href="<?= BASE_URL ?>/client/perfil" class="bg-white rounded-lg shadow-sm p-6 border-l-4 border-sky-500 hover:shadow transition-shadow block">
+    <a href="<?= BASE_URL ?>/client/orcamentos" class="bg-white rounded-xl shadow-sm p-5 border-l-4 border-amber-500 hover:shadow transition-shadow block">
         <div class="flex items-center justify-between">
             <div>
-                <p class="text-sm text-gray-500 font-medium">Meu Perfil</p>
-                <p class="text-base font-bold text-sky-700 mt-1">Meus Dados &rarr;</p>
+                <p class="text-xs text-gray-500 font-semibold uppercase">Orçamentos Pendentes</p>
+                <p class="text-2xl font-bold text-gray-800 mt-0.5"><?= (int)($orcamentosPendentes ?? 0) ?></p>
+                <span class="text-xs text-amber-700 font-semibold">Aprovar / Pagar &rarr;</span>
             </div>
-            <div class="p-3 bg-sky-50 text-sky-600 rounded-full">
-                <i class="fas fa-id-card text-xl"></i>
+            <div class="p-3 bg-amber-50 text-amber-600 rounded-full"><i class="fas fa-calculator text-lg"></i></div>
+        </div>
+    </a>
+
+    <a href="<?= BASE_URL ?>/client/contratos" class="bg-white rounded-xl shadow-sm p-5 border-l-4 border-emerald-500 hover:shadow transition-shadow block">
+        <div class="flex items-center justify-between">
+            <div>
+                <p class="text-xs text-gray-500 font-semibold uppercase">Contratos Ativos</p>
+                <p class="text-2xl font-bold text-gray-800 mt-0.5"><?= (int)($contratosAtivos ?? 0) ?></p>
+                <span class="text-xs text-emerald-700 font-semibold">Quitar Mensalidade &rarr;</span>
             </div>
+            <div class="p-3 bg-emerald-50 text-emerald-600 rounded-full"><i class="fas fa-file-contract text-lg"></i></div>
+        </div>
+    </a>
+
+    <a href="<?= BASE_URL ?>/client/notas" class="bg-white rounded-xl shadow-sm p-5 border-l-4 border-teal-500 hover:shadow transition-shadow block">
+        <div class="flex items-center justify-between">
+            <div>
+                <p class="text-xs text-gray-500 font-semibold uppercase">Notas Fiscais</p>
+                <p class="text-2xl font-bold text-gray-800 mt-0.5"><?= (int)($totalNotas ?? 0) ?></p>
+                <span class="text-xs text-teal-700 font-semibold">Baixar PDF / XML &rarr;</span>
+            </div>
+            <div class="p-3 bg-teal-50 text-teal-600 rounded-full"><i class="fas fa-receipt text-lg"></i></div>
+        </div>
+    </a>
+
+    <a href="<?= BASE_URL ?>/m/assistencia-tecnica" class="bg-white rounded-xl shadow-sm p-4 border border-gray-100 hover:border-corpBlue-300 hover:shadow-sm transition-all flex items-center gap-3">
+        <span class="w-10 h-10 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center"><i class="fas fa-laptop-medical"></i></span>
+        <div>
+            <p class="text-sm font-bold text-gray-800">Ordens de Serviço (OS)</p>
+            <p class="text-xs text-gray-500">Bancada, laudos e histórico</p>
+        </div>
+    </a>
+
+    <a href="<?= BASE_URL ?>/m/marketing" class="bg-white rounded-xl shadow-sm p-4 border border-gray-100 hover:border-indigo-300 hover:shadow-sm transition-all flex items-center gap-3">
+        <span class="w-10 h-10 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center"><i class="fas fa-bullhorn"></i></span>
+        <div>
+            <p class="text-sm font-bold text-gray-800">Marketing Digital</p>
+            <p class="text-xs text-gray-500">Propostas, etapas e PDF</p>
+        </div>
+    </a>
+
+    <a href="<?= BASE_URL ?>/client/projetos" class="bg-white rounded-xl shadow-sm p-4 border border-gray-100 hover:border-purple-300 hover:shadow-sm transition-all flex items-center gap-3">
+        <span class="w-10 h-10 rounded-lg bg-purple-50 text-purple-600 flex items-center justify-center"><i class="fas fa-code"></i></span>
+        <div>
+            <p class="text-sm font-bold text-gray-800">Engenharia de Software</p>
+            <p class="text-xs text-gray-500"><?= (int)($totalProjetos ?? 0) ?> projeto(s) e laudos</p>
+        </div>
+    </a>
+
+    <a href="<?= BASE_URL ?>/client/patrimonio" class="bg-white rounded-xl shadow-sm p-4 border border-gray-100 hover:border-sky-300 hover:shadow-sm transition-all flex items-center gap-3">
+        <span class="w-10 h-10 rounded-lg bg-sky-50 text-sky-600 flex items-center justify-center"><i class="fas fa-server"></i></span>
+        <div>
+            <p class="text-sm font-bold text-gray-800">Meu Patrimônio</p>
+            <p class="text-xs text-gray-500">Equipamentos e licenças</p>
         </div>
     </a>
 </div>

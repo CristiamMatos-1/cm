@@ -95,19 +95,31 @@ $expirado = $budget['status'] === 'expirado';
                     </div>
                 <?php endif; ?>
 
+                <div class="flex flex-wrap gap-2 pt-2 border-t">
+                    <a href="<?= BASE_URL ?>/auth/imprimirOrcamento/<?= rawurlencode($budget['token_autorizacao']) ?>" target="_blank" class="bg-gray-100 hover:bg-gray-200 text-gray-800 px-3 py-2 rounded-lg text-xs font-semibold">
+                        <i class="fas fa-print mr-1"></i> Imprimir (A4 Timbrado)
+                    </a>
+                    <a href="<?= BASE_URL ?>/auth/pdfOrcamento/<?= rawurlencode($budget['token_autorizacao']) ?>" class="bg-gray-100 hover:bg-gray-200 text-gray-800 px-3 py-2 rounded-lg text-xs font-semibold">
+                        <i class="fas fa-file-pdf text-red-600 mr-1"></i> Baixar em PDF
+                    </a>
+                </div>
+
                 <?php if ($pendente): ?>
-                    <div data-budget-pending-only class="flex flex-col sm:flex-row gap-3 pt-2">
-                        <form class="flex-1" action="<?= BASE_URL ?>/auth/aprovarOrcamento" method="POST" data-budget-decision-form data-decision="aprovar" data-budget-ref="<?= (int)$budget['id'] ?>" data-budget-title="<?= Security::esc($budget['titulo']) ?>">
+                    <div data-budget-pending-only class="space-y-3 pt-2">
+                        <form action="<?= BASE_URL ?>/auth/aprovarOrcamento" method="POST" class="space-y-2.5">
                             <input type="hidden" name="token" value="<?= Security::esc($budget['token_autorizacao']) ?>">
                             <input type="hidden" name="csrf_token" value="<?= Security::esc($csrf_token) ?>">
-                            <button type="submit" class="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-4 rounded-xl transition duration-200 flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2">
-                                <i class="fas fa-check mr-2"></i> Aprovar Orçamento
+                            <button type="submit" name="modo_pagamento" value="agora" class="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-4 rounded-xl transition duration-200 flex items-center justify-center shadow">
+                                <i class="fas fa-qrcode mr-2"></i> Aprovar e Pagar Agora (Pix / Cartão / Boleto)
+                            </button>
+                            <button type="submit" name="modo_pagamento" value="depois" class="w-full bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 font-semibold py-2.5 px-4 rounded-xl transition duration-200 flex items-center justify-center">
+                                <i class="fas fa-clock mr-2"></i> Aprovar e Pagar Depois
                             </button>
                         </form>
-                        <form class="flex-1" action="<?= BASE_URL ?>/auth/rejeitarOrcamento" method="POST" data-budget-decision-form data-decision="rejeitar" data-budget-ref="<?= (int)$budget['id'] ?>" data-budget-title="<?= Security::esc($budget['titulo']) ?>">
+                        <form action="<?= BASE_URL ?>/auth/rejeitarOrcamento" method="POST" onsubmit="return confirm('Confirma a recusa deste orçamento?');">
                             <input type="hidden" name="token" value="<?= Security::esc($budget['token_autorizacao']) ?>">
                             <input type="hidden" name="csrf_token" value="<?= Security::esc($csrf_token) ?>">
-                            <button type="submit" class="w-full bg-white border-2 border-red-500 text-red-600 hover:bg-red-50 font-bold py-3 px-4 rounded-xl transition duration-200 flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2">
+                            <button type="submit" class="w-full bg-white border-2 border-red-500 text-red-600 hover:bg-red-50 font-bold py-2.5 px-4 rounded-xl transition duration-200 flex items-center justify-center">
                                 <i class="fas fa-times mr-2"></i> Rejeitar Orçamento
                             </button>
                         </form>

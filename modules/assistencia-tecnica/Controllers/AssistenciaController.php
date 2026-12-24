@@ -39,7 +39,7 @@ class AssistenciaController extends ModuleController
         $isStaff = !AuthMiddleware::isCliente();
         $ordens = $isStaff
             ? $this->repo->listAll($statusFilter ?: null)
-            : $this->repo->listByClient((int)AuthMiddleware::userId());
+            : $this->repo->listByClient((int)AuthMiddleware::ownerClientId());
 
         $this->renderModuleView('index', [
             'title'        => 'Assistência Técnica (Ordens de Serviço)',
@@ -48,6 +48,12 @@ class AssistenciaController extends ModuleController
             'statusLabels' => OrdemServicoService::STATUSES,
             'statusFilter' => $statusFilter,
         ]);
+    }
+
+    public function ativosCliente(string $clienteId): void
+    {
+        AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN, AuthMiddleware::ROLE_TECNICO]);
+        $this->jsonResponse(['ok' => true, 'ativos' => $this->repo->getAssetsByClient((int)$clienteId)]);
     }
 
     public function nova(): void
@@ -98,6 +104,7 @@ class AssistenciaController extends ModuleController
         $dados = [
             'cliente_id'          => (int)($_POST['cliente_id'] ?? 0),
             'tecnico_id'          => !empty($_POST['tecnico_id']) ? (int)$_POST['tecnico_id'] : AuthMiddleware::userId(),
+            'asset_id'            => !empty($_POST['asset_id']) ? (int)$_POST['asset_id'] : null,
             'tipo_equipamento'    => in_array($_POST['tipo_equipamento'] ?? '', ['notebook', 'desktop'], true) ? $_POST['tipo_equipamento'] : 'notebook',
             'marca'               => Security::sanitizeInput($_POST['marca'] ?? ''),
             'modelo'              => Security::sanitizeInput($_POST['modelo'] ?? ''),
@@ -119,6 +126,31 @@ class AssistenciaController extends ModuleController
         }
 
         $res = $this->service->openOrder($dados, $_FILES['fotos'] ?? [], (int)AuthMiddleware::userId(), $hardwareItems);
+        $osNova = $this->repo->findById((int)$res['id']);
+        if ($osNova) {
+            $linkOs = Env::appUrl('m/assistencia-tecnica/aprovar/' . rawurlencode((string)$osNova['token_aprovacao']));
+            \app\Services\AdminMirrorNotifier::notifyAdmin(
+                'Nova Ordem de Serviço — ' . $osNova['codigo_os'],
+                'Ordem de Serviço Aberta',
+                [
+                    'Código OS'   => $osNova['codigo_os'],
+                    'Cliente'     => $osNova['cliente_nome'] ?? '-',
+                    'Equipamento' => $osNova['marca'] . ' ' . $osNova['modelo'],
+                    'Defeito'     => $osNova['defeito_relatado'],
+                    'Total'       => 'R$ ' . number_format((float)$osNova['valor_total'], 2, ',', '.'),
+                ],
+                Env::appUrl('m/assistencia-tecnica/ver/' . (int)$osNova['id'])
+            );
+            \app\Services\AdminMirrorNotifier::notifyClient(
+                ['nome' => $osNova['cliente_nome'] ?? '', 'email' => $osNova['cliente_email'] ?? '', 'telefone' => $osNova['cliente_telefone'] ?? ''],
+                'Ordem de Serviço Aberta — ' . $osNova['codigo_os'] . ' | DevSolutio',
+                '<p>Sua Ordem de Serviço <strong>' . Security::esc($osNova['codigo_os']) . '</strong> (' . Security::esc($osNova['marca'] . ' ' . $osNova['modelo']) . ') foi aberta.</p>'
+                    . '<p><strong>Defeito relatado:</strong> ' . Security::esc($osNova['defeito_relatado']) . '</p>'
+                    . '<p><a href="' . Security::esc($linkOs) . '" style="display:inline-block;padding:10px 18px;background:#1e3a8a;color:#fff;text-decoration:none;border-radius:6px;font-weight:bold;">Acompanhar / Aprovar OS</a></p>',
+                "Olá " . ($osNova['cliente_nome'] ?? '') . "! Sua OS *" . $osNova['codigo_os'] . "* (" . $osNova['marca'] . " " . $osNova['modelo'] . ") foi registrada na DevSolutio. Acompanhe/aprove pelo link: " . $linkOs
+            );
+        }
+
         if (!empty($res['upload_errors'])) {
             $this->flash('warning', 'OS aberta, mas alguns arquivos foram recusados: ' . implode(' ', $res['upload_errors']));
         } else {
@@ -193,6 +225,18 @@ class AssistenciaController extends ModuleController
             'garantia_dias'     => (int)($_POST['garantia_dias'] ?? 90),
             'orcamento_status'  => $orcStatus,
         ], $directLaborPrice);
+
+        \app\Services\AdminMirrorNotifier::notifyAdmin(
+            'OS Atualizada — ' . $os['codigo_os'] . ' (' . (OrdemServicoService::STATUSES[$status] ?? $status) . ')',
+            'Atualização de Ordem de Serviço',
+            [
+                'Código OS' => $os['codigo_os'],
+                'Cliente'   => $os['cliente_nome'] ?? '-',
+                'Status'    => OrdemServicoService::STATUSES[$status] ?? $status,
+                'Orçamento' => $orcStatus,
+            ],
+            Env::appUrl('m/assistencia-tecnica/ver/' . (int)$id)
+        );
 
         $this->flash('success', 'Ordem de Serviço, laudo técnico e valores atualizados com sucesso.');
         $this->redirect('/m/assistencia-tecnica/ver/' . (int)$id);
@@ -293,6 +337,25 @@ class AssistenciaController extends ModuleController
             AuthMiddleware::clientIp(),
             AuthMiddleware::userAgent()
         );
+
+        if ($res['ok'] && !empty($res['ordem_id'])) {
+            $osAtual = $this->repo->findById((int)$res['ordem_id']);
+            if ($osAtual) {
+                \app\Services\AdminMirrorNotifier::notifyAdmin(
+                    'Orçamento de OS ' . strtoupper($acao) . ' — ' . $osAtual['codigo_os'],
+                    'Decisão de Orçamento de Ordem de Serviço',
+                    [
+                        'Código OS'  => $osAtual['codigo_os'],
+                        'Cliente'    => $osAtual['cliente_nome'] ?? '-',
+                        'Decisão'    => strtoupper($acao),
+                        'Valor'      => 'R$ ' . number_format((float)$osAtual['valor_total'], 2, ',', '.'),
+                        'Observação' => $obs ?: '-',
+                    ],
+                    Env::appUrl('m/assistencia-tecnica/ver/' . (int)$osAtual['id']),
+                    $acao === 'aprovado'
+                );
+            }
+        }
 
         $this->flash($res['ok'] ? 'success' : 'error', $res['message']);
         $this->redirect('/m/assistencia-tecnica/aprovar/' . rawurlencode($token));

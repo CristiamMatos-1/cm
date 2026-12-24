@@ -84,33 +84,52 @@
         <table class="min-w-full divide-y divide-gray-200">
             <thead class="bg-white">
                 <tr>
-                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Equipamento</th>
-                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Nº Série</th>
-                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Proprietário (Cliente)</th>
-                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Fornecedor</th>
-                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Garantia</th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Equipamento / Categoria</th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Tag / Nº Série</th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Proprietário (Cliente)</th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Localização / Setor</th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Garantia / Status</th>
+                    <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">Ações</th>
                 </tr>
             </thead>
             <tbody class="divide-y divide-gray-200">
                 <?php if (empty($ativos)): ?>
-                    <tr><td colspan="5" class="px-6 py-4 text-center text-gray-500">Nenhum equipamento cadastrado.</td></tr>
+                    <tr><td colspan="6" class="px-6 py-4 text-center text-gray-500">Nenhum equipamento cadastrado.</td></tr>
                 <?php else: ?>
                     <?php foreach ($ativos as $a): ?>
-                    <tr>
-                        <td class="px-6 py-4 text-sm font-medium text-gray-900"><?= htmlspecialchars($a['nome_equipamento']) ?></td>
-                        <td class="px-6 py-4 text-sm text-gray-500"><?= htmlspecialchars($a['numero_serie']) ?></td>
-                        <td class="px-6 py-4 text-sm text-gray-600"><?= empty($a['cliente_id']) ? '<span class="text-corpBlue-600 font-medium">Patrimônio Próprio</span>' : htmlspecialchars($a['cliente_nome']) ?></td>
-                        <td class="px-6 py-4 text-sm text-gray-600"><?= htmlspecialchars($a['fornecedor_nome'] ?? '-') ?></td>
-                        <td class="px-6 py-4 text-sm text-gray-600">
+                    <tr class="hover:bg-gray-50">
+                        <td class="px-4 py-3 text-sm">
+                            <div class="font-semibold text-gray-900"><?= htmlspecialchars($a['nome_equipamento']) ?></div>
+                            <div class="text-xs text-gray-500"><?= htmlspecialchars(ucfirst($a['categoria'] ?? 'outro')) ?><?= (!empty($a['marca']) || !empty($a['modelo'])) ? ' · ' . htmlspecialchars(trim(($a['marca'] ?? '') . ' ' . ($a['modelo'] ?? ''))) : '' ?></div>
+                        </td>
+                        <td class="px-4 py-3 text-xs text-gray-600 font-mono">
+                            <?php if (!empty($a['tag_patrimonio'])): ?><span class="bg-blue-50 text-blue-700 px-1.5 py-0.5 rounded font-semibold"><?= htmlspecialchars($a['tag_patrimonio']) ?></span><br><?php endif; ?>
+                            <?= htmlspecialchars($a['numero_serie'] ?: '-') ?>
+                        </td>
+                        <td class="px-4 py-3 text-sm text-gray-600"><?= empty($a['cliente_id']) ? '<span class="text-corpBlue-600 font-medium">Patrimônio Próprio</span>' : htmlspecialchars($a['cliente_nome']) ?></td>
+                        <td class="px-4 py-3 text-sm text-gray-600"><?= htmlspecialchars($a['localizacao_setor'] ?: '-') ?></td>
+                        <td class="px-4 py-3 text-xs text-gray-600">
                             <?php
-                            $compra = strtotime($a['data_compra']);
-                            $vencimento = strtotime("+" . $a['garantia_meses'] . " months", $compra);
-                            if (time() > $vencimento) {
-                                echo '<span class="text-red-500 text-xs font-semibold">Expirada</span>';
+                            if (!empty($a['data_compra'])) {
+                                $compra = strtotime($a['data_compra']);
+                                $vencimento = strtotime("+" . (int)$a['garantia_meses'] . " months", $compra);
+                                if (time() > $vencimento) {
+                                    echo '<span class="text-red-500 font-semibold">Expirada</span>';
+                                } else {
+                                    echo '<span class="text-green-600 font-semibold">Até ' . date('m/Y', $vencimento) . '</span>';
+                                }
                             } else {
-                                echo '<span class="text-green-600 text-xs font-semibold">Até ' . date('m/Y', $vencimento) . '</span>';
+                                echo '<span class="text-gray-400">-</span>';
                             }
                             ?>
+                            <div class="text-[11px] uppercase font-semibold text-gray-500"><?= htmlspecialchars($a['status'] ?? 'ativo') ?></div>
+                        </td>
+                        <td class="px-4 py-3 text-right text-xs space-x-2 whitespace-nowrap">
+                            <a href="<?= BASE_URL ?>/admin/editarAtivo/<?= (int)$a['id'] ?>" class="text-corpBlue-600 hover:underline font-semibold">Editar</a>
+                            <form action="<?= BASE_URL ?>/admin/excluirAtivo/<?= (int)$a['id'] ?>" method="POST" class="inline" onsubmit="return confirm('Excluir este equipamento do patrimônio?');">
+                                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrf_token ?? '') ?>">
+                                <button type="submit" class="text-red-600 hover:underline font-semibold">Excluir</button>
+                            </form>
                         </td>
                     </tr>
                     <?php endforeach; ?>

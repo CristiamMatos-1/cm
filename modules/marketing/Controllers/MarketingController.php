@@ -34,7 +34,7 @@ class MarketingController extends ModuleController
         $isAdmin = AuthMiddleware::isAdmin();
         $projetos = $isAdmin
             ? $this->repo->listAll()
-            : $this->repo->listByClient((int)AuthMiddleware::userId());
+            : $this->repo->listByClient((int)AuthMiddleware::ownerClientId());
 
         $this->renderModuleView('index', [
             'title'        => 'Projetos de Marketing Digital',
@@ -236,6 +236,97 @@ class MarketingController extends ModuleController
     }
 
     /**
+     * Impressão A4 Timbrada (Times New Roman 12pt Justificado) da Proposta / Projeto de Marketing Digital.
+     */
+    public function imprimir(string $id): void
+    {
+        AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN, AuthMiddleware::ROLE_CLIENTE]);
+        $project = $this->repo->findById((int)$id);
+        if (!$project) {
+            http_response_code(404);
+            exit('Projeto de marketing não encontrado.');
+        }
+        AuthMiddleware::assertClientOwnership((int)$project['cliente_id']);
+
+        $plataformas = $this->repo->getPlatforms((int)$project['id']);
+        $etapas = $this->repo->getMilestones((int)$project['id']);
+        $body = \app\Services\DocumentPrintService::buildMarketingBody($project, $plataformas, $etapas);
+
+        echo \app\Services\DocumentPrintService::renderDocumentHtml(
+            'Proposta / Projeto de Marketing Digital — ' . $project['titulo'],
+            'Proposta #' . (int)$project['id'] . ' · Cliente: ' . ($project['cliente_nome'] ?? ''),
+            $body,
+            BASE_URL . '/m/marketing/pdf/' . (int)$project['id'],
+            false,
+            BASE_URL . '/m/marketing/ver/' . (int)$project['id']
+        );
+        exit;
+    }
+
+    public function pdf(string $id): void
+    {
+        AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN, AuthMiddleware::ROLE_CLIENTE]);
+        $project = $this->repo->findById((int)$id);
+        if (!$project) {
+            http_response_code(404);
+            exit('Projeto de marketing não encontrado.');
+        }
+        AuthMiddleware::assertClientOwnership((int)$project['cliente_id']);
+
+        $plataformas = $this->repo->getPlatforms((int)$project['id']);
+        $etapas = $this->repo->getMilestones((int)$project['id']);
+        $body = \app\Services\DocumentPrintService::buildMarketingBody($project, $plataformas, $etapas);
+
+        \app\Services\DocumentPrintService::streamPdf(
+            'Marketing_' . (int)$project['id'] . '.pdf',
+            'Proposta / Projeto de Marketing Digital — ' . $project['titulo'],
+            'Proposta #' . (int)$project['id'] . ' · Cliente: ' . ($project['cliente_nome'] ?? ''),
+            $body
+        );
+    }
+
+    public function imprimirPublica(string $token): void
+    {
+        $project = $this->repo->findByToken($token);
+        if (!$project) {
+            http_response_code(404);
+            exit('Proposta não encontrada.');
+        }
+        $plataformas = $this->repo->getPlatforms((int)$project['id']);
+        $etapas = $this->repo->getMilestones((int)$project['id']);
+        $body = \app\Services\DocumentPrintService::buildMarketingBody($project, $plataformas, $etapas);
+
+        echo \app\Services\DocumentPrintService::renderDocumentHtml(
+            'Proposta de Marketing Digital — ' . $project['titulo'],
+            'Proposta #' . (int)$project['id'] . ' · Cliente: ' . ($project['cliente_nome'] ?? ''),
+            $body,
+            BASE_URL . '/m/marketing/pdfPublica/' . rawurlencode($token),
+            false,
+            BASE_URL . '/m/marketing/proposta/' . rawurlencode($token)
+        );
+        exit;
+    }
+
+    public function pdfPublica(string $token): void
+    {
+        $project = $this->repo->findByToken($token);
+        if (!$project) {
+            http_response_code(404);
+            exit('Proposta não encontrada.');
+        }
+        $plataformas = $this->repo->getPlatforms((int)$project['id']);
+        $etapas = $this->repo->getMilestones((int)$project['id']);
+        $body = \app\Services\DocumentPrintService::buildMarketingBody($project, $plataformas, $etapas);
+
+        \app\Services\DocumentPrintService::streamPdf(
+            'Proposta_Marketing_' . (int)$project['id'] . '.pdf',
+            'Proposta de Marketing Digital — ' . $project['titulo'],
+            'Proposta #' . (int)$project['id'] . ' · Cliente: ' . ($project['cliente_nome'] ?? ''),
+            $body
+        );
+    }
+
+    /**
      * Página pública completa de leitura e autorização da proposta via token seguro (sem login obrigatório).
      */
     public function proposta(string $token): void
@@ -298,6 +389,25 @@ class MarketingController extends ModuleController
             AuthMiddleware::clientIp(),
             AuthMiddleware::userAgent()
         );
+
+        if (!empty($res['ok']) && !empty($res['project_id'])) {
+            $proj = $this->repo->findById((int)$res['project_id']);
+            if ($proj) {
+                \app\Services\AdminMirrorNotifier::notifyAdmin(
+                    'Proposta de Marketing ' . strtoupper($acao) . ' — ' . $proj['titulo'],
+                    'Decisão em Proposta de Marketing Digital',
+                    [
+                        'Projeto'     => '#' . (int)$proj['id'] . ' — ' . $proj['titulo'],
+                        'Cliente'     => $proj['cliente_nome'] ?? '-',
+                        'Decisão'     => strtoupper($acao),
+                        'Autorizador' => $autorizadorNome ?: '-',
+                        'Observação'  => $observacao ?: '-',
+                    ],
+                    Env::appUrl('m/marketing/ver/' . (int)$proj['id']),
+                    $acao === 'aprovado'
+                );
+            }
+        }
 
         if ($this->isAjax()) {
             $this->json([

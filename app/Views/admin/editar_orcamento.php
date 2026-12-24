@@ -21,9 +21,17 @@ $inputClass = 'w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:
             </div>
             <p data-budget-decision-text class="text-sm text-gray-500 mt-1 <?= $decisionText === '' ? 'hidden' : '' ?>"><?= Security::esc($decisionText) ?></p>
         </div>
-        <a href="<?= BASE_URL ?>/admin/orcamentos" class="text-gray-500 hover:text-gray-700 text-sm">
-            <i class="fas fa-arrow-left mr-1"></i> Voltar para a lista
-        </a>
+        <div class="flex flex-wrap items-center gap-2">
+            <a href="<?= BASE_URL ?>/admin/imprimirOrcamento/<?= (int)$orcamento['id'] ?>" target="_blank" class="bg-corpBlue-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold hover:bg-corpBlue-700">
+                <i class="fas fa-print mr-1"></i> Imprimir (A4)
+            </a>
+            <a href="<?= BASE_URL ?>/admin/pdfOrcamento/<?= (int)$orcamento['id'] ?>" class="bg-red-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold hover:bg-red-700">
+                <i class="fas fa-file-pdf mr-1"></i> Baixar em PDF
+            </a>
+            <a href="<?= BASE_URL ?>/admin/orcamentos" class="text-gray-500 hover:text-gray-700 text-sm ml-1">
+                <i class="fas fa-arrow-left mr-1"></i> Voltar
+            </a>
+        </div>
     </div>
 
     <?php if ($orcamento['status'] === 'rejeitado' && !empty($orcamento['motivo_rejeicao'])): ?>

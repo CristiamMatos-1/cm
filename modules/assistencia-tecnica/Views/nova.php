@@ -68,6 +68,13 @@ $selectedClienteId = (int)($selectedClienteId ?? 0);
                 </div>
 
                 <div class="md:col-span-2">
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Vincular Patrimônio / Equipamento do Cliente (Opcional)</label>
+                    <select id="os-asset-select" name="asset_id" class="w-full px-3 py-2 border border-gray-300 rounded-lg bg-white text-sm">
+                        <option value="">Selecione um cliente primeiro para listar o patrimônio...</option>
+                    </select>
+                </div>
+
+                <div class="md:col-span-2">
                     <label class="block text-sm font-medium text-gray-700 mb-1">Acessórios Deixados</label>
                     <input type="text" name="acessorios_deixados" placeholder="Ex: Carregador original 65W, mochila, cabo de força, mouse" class="w-full px-3 py-2 border border-gray-300 rounded-lg">
                 </div>
@@ -299,5 +306,53 @@ $selectedClienteId = (int)($selectedClienteId ?? 0);
     });
 
     recalcOsTotals();
+
+    const clienteSel = document.querySelector('select[name="cliente_id"]');
+    const assetSel = document.getElementById('os-asset-select');
+    async function loadClientAssets(cid) {
+        if (!assetSel) return;
+        if (!cid) {
+            assetSel.innerHTML = '<option value="">Selecione um cliente primeiro para listar o patrimônio...</option>';
+            return;
+        }
+        assetSel.innerHTML = '<option value="">Carregando patrimônio...</option>';
+        try {
+            const resp = await fetch('<?= BASE_URL ?>/m/assistencia-tecnica/ativosCliente/' + encodeURIComponent(cid));
+            const data = await resp.json();
+            const list = data.ativos || [];
+            if (!list.length) {
+                assetSel.innerHTML = '<option value="">Nenhum patrimônio cadastrado para este cliente</option>';
+                return;
+            }
+            assetSel.innerHTML = '<option value="">Não vincular / Digitar manualmente</option>';
+            list.forEach((a) => {
+                const opt = document.createElement('option');
+                opt.value = a.id;
+                opt.textContent = a.nome_equipamento + (a.tag_patrimonio ? ' [' + a.tag_patrimonio + ']' : '') + (a.numero_serie ? ' — S/N: ' + a.numero_serie : '');
+                opt.dataset.marca = a.marca || '';
+                opt.dataset.modelo = a.modelo || '';
+                opt.dataset.sn = a.numero_serie || '';
+                opt.dataset.cat = a.categoria || '';
+                assetSel.appendChild(opt);
+            });
+        } catch (e) {
+            assetSel.innerHTML = '<option value="">Erro ao carregar patrimônio</option>';
+        }
+    }
+    clienteSel?.addEventListener('change', () => loadClientAssets(clienteSel.value));
+    if (clienteSel?.value) loadClientAssets(clienteSel.value);
+    assetSel?.addEventListener('change', () => {
+        const opt = assetSel.options[assetSel.selectedIndex];
+        if (!opt || !opt.value) return;
+        const fMarca = document.querySelector('input[name="marca"]');
+        const fModelo = document.querySelector('input[name="modelo"]');
+        const fSn = document.querySelector('input[name="numero_serie"]');
+        const fTipo = document.querySelector('select[name="tipo_equipamento"]');
+        if (fMarca && opt.dataset.marca) fMarca.value = opt.dataset.marca;
+        if (fModelo && opt.dataset.modelo) fModelo.value = opt.dataset.modelo;
+        if (fSn && opt.dataset.sn) fSn.value = opt.dataset.sn;
+        if (fTipo && opt.dataset.cat === 'computador') fTipo.value = 'desktop';
+        if (fTipo && opt.dataset.cat === 'notebook') fTipo.value = 'notebook';
+    });
 })();
 </script>

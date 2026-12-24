@@ -17,7 +17,7 @@ final class SchemaMigrator
 
     public static function ensureIfNeeded(): void
     {
-        if (self::$checkedInProcess || !empty($_SESSION['__schema_v4_0_ready'])) {
+        if (self::$checkedInProcess || !empty($_SESSION['__schema_v5_0_ready'])) {
             return;
         }
         self::$checkedInProcess = true;
@@ -26,7 +26,7 @@ final class SchemaMigrator
             $pdo = Database::connection();
             if (self::isAlreadyMigrated($pdo)) {
                 if (session_status() === PHP_SESSION_ACTIVE) {
-                    $_SESSION['__schema_v4_0_ready'] = true;
+                    $_SESSION['__schema_v5_0_ready'] = true;
                 }
                 return;
             }
@@ -34,10 +34,10 @@ final class SchemaMigrator
             self::migrate($pdo);
 
             if (self::isAlreadyMigrated($pdo) && session_status() === PHP_SESSION_ACTIVE) {
-                $_SESSION['__schema_v4_0_ready'] = true;
+                $_SESSION['__schema_v5_0_ready'] = true;
             }
         } catch (Throwable $e) {
-            error_log('[SchemaMigrator] Aviso ao verificar/migrar schema v4: ' . $e->getMessage());
+            error_log('[SchemaMigrator] Aviso ao verificar/migrar schema v5: ' . $e->getMessage());
         }
     }
 
@@ -47,6 +47,7 @@ final class SchemaMigrator
             'mkt_projetos', 'mkt_plataformas', 'mkt_documento_revisoes', 'mkt_etapas', 'mkt_comentarios', 'mkt_anexos', 'mkt_aprovacoes_log',
             'os_ordens', 'os_fotos', 'os_orcamento_itens', 'os_aprovacoes_log',
             'mp_configuracoes', 'mp_config_auditoria', 'mp_pagamentos', 'mp_webhook_logs', 'notificacoes_log',
+            'catalogo_itens', 'vendas', 'venda_itens', 'mensagens_automaticas_config',
         ];
 
         $placeholders = implode(',', array_fill(0, count($requiredTables), '?'));
@@ -61,14 +62,25 @@ final class SchemaMigrator
 
         return self::columnExists($pdo, 'users', 'observacoes_internas')
             && self::columnExists($pdo, 'users', 'informacoes_cliente')
+            && self::columnExists($pdo, 'users', 'tipo_pessoa')
+            && self::columnExists($pdo, 'users', 'parent_client_id')
+            && self::columnExists($pdo, 'users', 'deleted_at')
+            && self::columnExists($pdo, 'users', 'forcar_troca_senha')
+            && self::columnExists($pdo, 'assets', 'categoria')
+            && self::columnExists($pdo, 'contracts', 'dia_vencimento')
+            && self::columnExists($pdo, 'invoices', 'arquivo_xml_url')
+            && self::columnExists($pdo, 'budgets', 'pagar_depois')
             && self::columnTypeContains($pdo, 'users', 'perfil', 'superadmin')
             && self::columnTypeContains($pdo, 'users', 'perfil', 'engenheiro')
+            && self::columnTypeContains($pdo, 'mp_pagamentos', 'origem_tipo', 'venda')
+            && self::columnTypeContains($pdo, 'notificacoes_log', 'tipo_pendencia', 'orcamento_pendente_lembrete')
             && self::columnExists($pdo, 'mkt_projetos', 'valor_devsolutio')
             && self::columnExists($pdo, 'mkt_projetos', 'valor_plataformas')
             && self::columnExists($pdo, 'mkt_projetos', 'documento_projeto')
             && self::columnExists($pdo, 'mkt_aprovacoes_log', 'autorizador_nome')
             && self::columnExists($pdo, 'os_ordens', 'descricao_servico')
-            && self::columnExists($pdo, 'os_ordens', 'usou_pecas');
+            && self::columnExists($pdo, 'os_ordens', 'usou_pecas')
+            && self::columnExists($pdo, 'os_ordens', 'asset_id');
     }
 
     public static function migrate(?PDO $pdo = null): array
@@ -80,12 +92,50 @@ final class SchemaMigrator
         $alterChecks = [
             ['contracts', 'status', "ALTER TABLE `contracts` ADD COLUMN `status` ENUM('ativo', 'inativo', 'cancelado') NOT NULL DEFAULT 'ativo'"],
             ['contracts', 'updated_at', "ALTER TABLE `contracts` ADD COLUMN `updated_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"],
+            ['contracts', 'objeto_contrato', "ALTER TABLE `contracts` ADD COLUMN `objeto_contrato` TEXT NULL"],
+            ['contracts', 'dia_vencimento', "ALTER TABLE `contracts` ADD COLUMN `dia_vencimento` TINYINT UNSIGNED NOT NULL DEFAULT 10"],
+            ['contracts', 'dados_fiscais_json', "ALTER TABLE `contracts` ADD COLUMN `dados_fiscais_json` TEXT NULL"],
+            ['contracts', 'auto_cobrar', "ALTER TABLE `contracts` ADD COLUMN `auto_cobrar` TINYINT(1) NOT NULL DEFAULT 1"],
+            ['contracts', 'ultima_competencia_gerada', "ALTER TABLE `contracts` ADD COLUMN `ultima_competencia_gerada` VARCHAR(10) NULL"],
             ['companies', 'telefone', "ALTER TABLE `companies` ADD COLUMN `telefone` VARCHAR(30) NULL"],
             ['companies', 'email_contato', "ALTER TABLE `companies` ADD COLUMN `email_contato` VARCHAR(150) NULL"],
             ['companies', 'endereco_completo', "ALTER TABLE `companies` ADD COLUMN `endereco_completo` VARCHAR(255) NULL"],
             ['companies', 'updated_at', "ALTER TABLE `companies` ADD COLUMN `updated_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"],
             ['users', 'observacoes_internas', "ALTER TABLE `users` ADD COLUMN `observacoes_internas` LONGTEXT NULL"],
             ['users', 'informacoes_cliente', "ALTER TABLE `users` ADD COLUMN `informacoes_cliente` LONGTEXT NULL"],
+            ['users', 'tipo_pessoa', "ALTER TABLE `users` ADD COLUMN `tipo_pessoa` ENUM('PF', 'PJ') NOT NULL DEFAULT 'PF'"],
+            ['users', 'nome_fantasia', "ALTER TABLE `users` ADD COLUMN `nome_fantasia` VARCHAR(180) NULL"],
+            ['users', 'inscricao_estadual', "ALTER TABLE `users` ADD COLUMN `inscricao_estadual` VARCHAR(40) NULL"],
+            ['users', 'ie_isento', "ALTER TABLE `users` ADD COLUMN `ie_isento` TINYINT(1) NOT NULL DEFAULT 0"],
+            ['users', 'inscricao_municipal', "ALTER TABLE `users` ADD COLUMN `inscricao_municipal` VARCHAR(40) NULL"],
+            ['users', 'im_isento', "ALTER TABLE `users` ADD COLUMN `im_isento` TINYINT(1) NOT NULL DEFAULT 0"],
+            ['users', 'email_financeiro', "ALTER TABLE `users` ADD COLUMN `email_financeiro` VARCHAR(150) NULL"],
+            ['users', 'regime_tributario', "ALTER TABLE `users` ADD COLUMN `regime_tributario` VARCHAR(80) NULL"],
+            ['users', 'parent_client_id', "ALTER TABLE `users` ADD COLUMN `parent_client_id` INT NULL"],
+            ['users', 'subconta_permissoes', "ALTER TABLE `users` ADD COLUMN `subconta_permissoes` TEXT NULL"],
+            ['users', 'ativo', "ALTER TABLE `users` ADD COLUMN `ativo` TINYINT(1) NOT NULL DEFAULT 1"],
+            ['users', 'forcar_troca_senha', "ALTER TABLE `users` ADD COLUMN `forcar_troca_senha` TINYINT(1) NOT NULL DEFAULT 0"],
+            ['users', 'deleted_at', "ALTER TABLE `users` ADD COLUMN `deleted_at` DATETIME NULL"],
+            ['assets', 'tag_patrimonio', "ALTER TABLE `assets` ADD COLUMN `tag_patrimonio` VARCHAR(80) NULL"],
+            ['assets', 'categoria', "ALTER TABLE `assets` ADD COLUMN `categoria` VARCHAR(80) NULL DEFAULT 'Computador / Notebook'"],
+            ['assets', 'marca', "ALTER TABLE `assets` ADD COLUMN `marca` VARCHAR(100) NULL"],
+            ['assets', 'modelo', "ALTER TABLE `assets` ADD COLUMN `modelo` VARCHAR(120) NULL"],
+            ['assets', 'localizacao_setor', "ALTER TABLE `assets` ADD COLUMN `localizacao_setor` VARCHAR(150) NULL"],
+            ['assets', 'observacoes', "ALTER TABLE `assets` ADD COLUMN `observacoes` TEXT NULL"],
+            ['assets', 'status', "ALTER TABLE `assets` ADD COLUMN `status` ENUM('ativo', 'manutencao', 'inativo', 'baixado') NOT NULL DEFAULT 'ativo'"],
+            ['assets', 'updated_at', "ALTER TABLE `assets` ADD COLUMN `updated_at` TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"],
+            ['tickets', 'asset_id', "ALTER TABLE `tickets` ADD COLUMN `asset_id` INT NULL"],
+            ['tickets', 'aberto_por_user_id', "ALTER TABLE `tickets` ADD COLUMN `aberto_por_user_id` INT NULL"],
+            ['invoices', 'arquivo_xml_url', "ALTER TABLE `invoices` ADD COLUMN `arquivo_xml_url` VARCHAR(255) NULL"],
+            ['invoices', 'chave_acesso', "ALTER TABLE `invoices` ADD COLUMN `chave_acesso` VARCHAR(64) NULL"],
+            ['invoices', 'tipo_nf', "ALTER TABLE `invoices` ADD COLUMN `tipo_nf` ENUM('NFS-e', 'NF-e', 'Recibo') NOT NULL DEFAULT 'NFS-e'"],
+            ['invoices', 'observacoes', "ALTER TABLE `invoices` ADD COLUMN `observacoes` TEXT NULL"],
+            ['budgets', 'forma_pagamento_escolhida', "ALTER TABLE `budgets` ADD COLUMN `forma_pagamento_escolhida` VARCHAR(40) NULL"],
+            ['budgets', 'pagar_depois', "ALTER TABLE `budgets` ADD COLUMN `pagar_depois` TINYINT(1) NOT NULL DEFAULT 0"],
+            ['budgets', 'mp_pagamento_id', "ALTER TABLE `budgets` ADD COLUMN `mp_pagamento_id` INT NULL"],
+            ['avulso_services', 'mp_pagamento_id', "ALTER TABLE `avulso_services` ADD COLUMN `mp_pagamento_id` INT NULL"],
+            ['avulso_services', 'aprovado_em', "ALTER TABLE `avulso_services` ADD COLUMN `aprovado_em` DATETIME NULL"],
+            ['avulso_services', 'pagar_depois', "ALTER TABLE `avulso_services` ADD COLUMN `pagar_depois` TINYINT(1) NOT NULL DEFAULT 0"],
             ['mkt_projetos', 'objetivos', "ALTER TABLE `mkt_projetos` ADD COLUMN `objetivos` TEXT NULL"],
             ['mkt_projetos', 'documento_projeto', "ALTER TABLE `mkt_projetos` ADD COLUMN `documento_projeto` LONGTEXT NULL"],
             ['mkt_projetos', 'condicoes_comerciais', "ALTER TABLE `mkt_projetos` ADD COLUMN `condicoes_comerciais` TEXT NULL"],
@@ -97,6 +147,8 @@ final class SchemaMigrator
             ['mkt_aprovacoes_log', 'autorizador_nome', "ALTER TABLE `mkt_aprovacoes_log` ADD COLUMN `autorizador_nome` VARCHAR(150) NULL"],
             ['os_ordens', 'descricao_servico', "ALTER TABLE `os_ordens` ADD COLUMN `descricao_servico` TEXT NULL"],
             ['os_ordens', 'usou_pecas', "ALTER TABLE `os_ordens` ADD COLUMN `usou_pecas` TINYINT(1) NOT NULL DEFAULT 0"],
+            ['os_ordens', 'asset_id', "ALTER TABLE `os_ordens` ADD COLUMN `asset_id` INT NULL"],
+            ['os_ordens', 'aberto_por_user_id', "ALTER TABLE `os_ordens` ADD COLUMN `aberto_por_user_id` INT NULL"],
         ];
 
         foreach ($alterChecks as [$table, $column, $sql]) {
@@ -481,7 +533,7 @@ final class SchemaMigrator
                     `id` INT AUTO_INCREMENT PRIMARY KEY,
                     `destinatario_user_id` INT NULL,
                     `destinatario_contato` VARCHAR(180) NOT NULL,
-                    `tipo_pendencia` ENUM('marketing_proposta_pendente', 'marketing_etapa_aguardando', 'os_orcamento_pendente', 'os_relatorio_final', 'fatura_a_vencer', 'fatura_em_atraso') NOT NULL,
+                    `tipo_pendencia` ENUM('marketing_proposta_pendente', 'marketing_etapa_aguardando', 'os_orcamento_pendente', 'os_relatorio_final', 'fatura_a_vencer', 'fatura_em_atraso', 'orcamento_pendente_lembrete', 'contrato_mensal_gerado', 'contrato_vencimento') NOT NULL,
                     `entidade_tipo` VARCHAR(50) NOT NULL,
                     `entidade_id` INT NOT NULL,
                     `canal` ENUM('email', 'whatsapp') NOT NULL DEFAULT 'email',
@@ -495,6 +547,82 @@ final class SchemaMigrator
                     CONSTRAINT `fk_notif_user` FOREIGN KEY (`destinatario_user_id`) REFERENCES `users`(`id`) ON DELETE SET NULL
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
             ",
+            'catalogo_itens' => "
+                CREATE TABLE IF NOT EXISTS `catalogo_itens` (
+                    `id` INT AUTO_INCREMENT PRIMARY KEY,
+                    `tipo` ENUM('produto', 'servico') NOT NULL DEFAULT 'produto',
+                    `codigo_sku` VARCHAR(60) NULL,
+                    `nome` VARCHAR(180) NOT NULL,
+                    `categoria` VARCHAR(100) NULL DEFAULT 'Geral',
+                    `descricao_tecnica` TEXT NULL,
+                    `preco_padrao` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+                    `unidade` VARCHAR(20) NOT NULL DEFAULT 'UN',
+                    `controla_estoque` TINYINT(1) NOT NULL DEFAULT 0,
+                    `estoque_atual` INT NOT NULL DEFAULT 0,
+                    `ativo` TINYINT(1) NOT NULL DEFAULT 1,
+                    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    INDEX `idx_catalogo_tipo_ativo` (`tipo`, `ativo`),
+                    INDEX `idx_catalogo_nome` (`nome`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ",
+            'vendas' => "
+                CREATE TABLE IF NOT EXISTS `vendas` (
+                    `id` INT AUTO_INCREMENT PRIMARY KEY,
+                    `codigo_venda` VARCHAR(40) NOT NULL,
+                    `cliente_id` INT NOT NULL,
+                    `vendedor_id` INT NULL,
+                    `status` ENUM('orcamento', 'aprovada', 'paga', 'entregue', 'cancelada') NOT NULL DEFAULT 'orcamento',
+                    `valor_subtotal` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+                    `valor_desconto` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+                    `valor_total` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+                    `forma_pagamento` VARCHAR(50) NULL,
+                    `pagar_depois` TINYINT(1) NOT NULL DEFAULT 0,
+                    `observacoes` TEXT NULL,
+                    `mp_pagamento_id` INT NULL,
+                    `financeiro_contabil_id` INT NULL,
+                    `aprovado_em` DATETIME NULL,
+                    `pago_em` DATETIME NULL,
+                    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    UNIQUE KEY `uq_venda_codigo` (`codigo_venda`),
+                    INDEX `idx_vendas_cliente_status` (`cliente_id`, `status`),
+                    CONSTRAINT `fk_vendas_cliente` FOREIGN KEY (`cliente_id`) REFERENCES `users`(`id`) ON DELETE CASCADE,
+                    CONSTRAINT `fk_vendas_vendedor` FOREIGN KEY (`vendedor_id`) REFERENCES `users`(`id`) ON DELETE SET NULL
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ",
+            'venda_itens' => "
+                CREATE TABLE IF NOT EXISTS `venda_itens` (
+                    `id` INT AUTO_INCREMENT PRIMARY KEY,
+                    `venda_id` INT NOT NULL,
+                    `catalogo_item_id` INT NULL,
+                    `tipo` ENUM('produto', 'servico') NOT NULL DEFAULT 'produto',
+                    `descricao` VARCHAR(255) NOT NULL,
+                    `unidade` VARCHAR(20) NOT NULL DEFAULT 'UN',
+                    `quantidade` DECIMAL(10, 2) NOT NULL DEFAULT 1.00,
+                    `valor_unitario` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+                    `subtotal` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+                    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    INDEX `idx_venda_itens_venda` (`venda_id`),
+                    CONSTRAINT `fk_venda_itens_venda` FOREIGN KEY (`venda_id`) REFERENCES `vendas`(`id`) ON DELETE CASCADE,
+                    CONSTRAINT `fk_venda_itens_catalogo` FOREIGN KEY (`catalogo_item_id`) REFERENCES `catalogo_itens`(`id`) ON DELETE SET NULL
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ",
+            'mensagens_automaticas_config' => "
+                CREATE TABLE IF NOT EXISTS `mensagens_automaticas_config` (
+                    `id` INT AUTO_INCREMENT PRIMARY KEY,
+                    `chave` VARCHAR(80) NOT NULL,
+                    `titulo` VARCHAR(160) NOT NULL,
+                    `assunto_email` VARCHAR(200) NOT NULL,
+                    `template_mensagem` TEXT NOT NULL,
+                    `ativo` TINYINT(1) NOT NULL DEFAULT 1,
+                    `cooldown_horas` INT UNSIGNED NOT NULL DEFAULT 48,
+                    `updated_by` INT NULL,
+                    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    UNIQUE KEY `uq_msg_auto_chave` (`chave`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ",
         ];
 
         foreach ($tables as $name => $ddl) {
@@ -505,12 +633,56 @@ final class SchemaMigrator
             }
         }
 
+        // Expansão idempotente de ENUMs v5.0 em tabelas já existentes
+        if (self::tableExists($pdo, 'mp_pagamentos') && !self::columnTypeContains($pdo, 'mp_pagamentos', 'origem_tipo', 'venda')) {
+            try {
+                $pdo->exec("ALTER TABLE `mp_pagamentos` MODIFY `origem_tipo` ENUM('marketing_mensalidade', 'os', 'contrato', 'avulso', 'orcamento', 'venda', 'servico_avulso') NOT NULL DEFAULT 'avulso'");
+                $applied[] = 'ALTER mp_pagamentos.origem_tipo (+orcamento,+venda,+servico_avulso)';
+            } catch (Throwable $e) {
+                error_log('[SchemaMigrator] mp_pagamentos.origem_tipo: ' . $e->getMessage());
+            }
+        }
+        if (self::tableExists($pdo, 'notificacoes_log') && !self::columnTypeContains($pdo, 'notificacoes_log', 'tipo_pendencia', 'orcamento_pendente_lembrete')) {
+            try {
+                $pdo->exec("ALTER TABLE `notificacoes_log` MODIFY `tipo_pendencia` ENUM('marketing_proposta_pendente', 'marketing_etapa_aguardando', 'os_orcamento_pendente', 'os_relatorio_final', 'fatura_a_vencer', 'fatura_em_atraso', 'orcamento_pendente_lembrete', 'contrato_mensal_gerado', 'contrato_vencimento') NOT NULL");
+                $applied[] = 'ALTER notificacoes_log.tipo_pendencia (+v5)';
+            } catch (Throwable $e) {
+                error_log('[SchemaMigrator] notificacoes_log.tipo_pendencia: ' . $e->getMessage());
+            }
+        }
+
         // Garante registro singleton de configuração do Mercado Pago
         if (self::tableExists($pdo, 'mp_configuracoes')) {
             try {
                 $pdo->exec("INSERT IGNORE INTO `mp_configuracoes` (`id`, `ambiente`, `enable_pix`, `enable_credit_card`, `enable_bank_transfer`, `pix_expiration_minutes`) VALUES (1, 'sandbox', 1, 1, 0, 30)");
             } catch (Throwable $e) {
                 error_log('[SchemaMigrator] seed mp_configuracoes: ' . $e->getMessage());
+            }
+        }
+
+        // Garante templates padrão das mensagens automáticas
+        if (self::tableExists($pdo, 'mensagens_automaticas_config')) {
+            try {
+                $seedStmt = $pdo->prepare("
+                    INSERT IGNORE INTO `mensagens_automaticas_config` (`chave`, `titulo`, `assunto_email`, `template_mensagem`, `ativo`, `cooldown_horas`)
+                    VALUES (:chave, :titulo, :assunto, :tpl, 1, :cd)
+                ");
+                $seedStmt->execute([
+                    ':chave'   => 'orcamento_pendente',
+                    ':titulo'  => 'Boas-vindas e Lembrete de Orçamento Pendente',
+                    ':assunto' => 'DevSolutio — Seu orçamento {{titulo_orcamento}} aguarda sua aprovação',
+                    ':tpl'     => 'Olá, {{nome_cliente}}! Que alegria ter você como nosso cliente na DevSolutio! 😊 Passando rapidamente para dar as boas-vindas e lembrar que temos um orçamento em aberto esperando por você ({{titulo_orcamento}} - R$ {{valor}}). Se tiver qualquer dúvida ou quiser fazer algum ajuste, estamos à disposição para conversar. Você pode revisar e aprovar diretamente pelo link abaixo: {{link_orcamento}}. Um forte abraço, Equipe DevSolutio!',
+                    ':cd'      => 48,
+                ]);
+                $seedStmt->execute([
+                    ':chave'   => 'contrato_vencimento',
+                    ':titulo'  => 'Lembrete Mensal de Vencimento de Contrato',
+                    ':assunto' => 'DevSolutio — Lembrete de Mensalidade do Contrato ({{vencimento}})',
+                    ':tpl'     => 'Olá, {{nome_cliente}}! Passando para lembrar que a mensalidade do seu contrato DevSolutio ({{descricao}}) no valor de R$ {{valor}} vence em {{vencimento}}. Você pode pagar rapidamente via Pix, Cartão ou Boleto pelo link: {{link_pagamento}}. Qualquer dúvida, conte com a nossa equipe!',
+                    ':cd'      => 24,
+                ]);
+            } catch (Throwable $e) {
+                error_log('[SchemaMigrator] seed mensagens_automaticas_config: ' . $e->getMessage());
             }
         }
 

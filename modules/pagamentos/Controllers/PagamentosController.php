@@ -50,7 +50,7 @@ final class PagamentosController extends ModuleController
 
         $isCliente = AuthMiddleware::isCliente();
         $cobrancas = $isCliente
-            ? $this->repo->listByCliente((int)AuthMiddleware::userId())
+            ? $this->repo->listByCliente((int)AuthMiddleware::ownerClientId())
             : $this->repo->listAll($_GET['status'] ?? null);
 
         $publicConfig = $this->configRepo->getPublicCheckoutConfig();

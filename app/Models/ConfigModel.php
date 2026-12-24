@@ -52,19 +52,97 @@ class ConfigModel extends Model {
         return $stmt->fetchAll();
     }
 
+    public function getAssetById($id) {
+        $stmt = $this->db->prepare("
+            SELECT a.*, u.nome as cliente_nome, s.nome as fornecedor_nome
+            FROM assets a
+            LEFT JOIN users u ON a.cliente_id = u.id
+            LEFT JOIN suppliers s ON a.fornecedor_id = s.id
+            WHERE a.id = :id
+            LIMIT 1
+        ");
+        $stmt->bindValue(':id', (int)$id, \PDO::PARAM_INT);
+        $stmt->execute();
+        return $stmt->fetch() ?: null;
+    }
+
     public function createAsset($data) {
         $stmt = $this->db->prepare("
-            INSERT INTO assets (cliente_id, fornecedor_id, nome_equipamento, numero_serie, data_compra, garantia_meses) 
-            VALUES (:cliente_id, :fornecedor_id, :nome_equipamento, :numero_serie, :data_compra, :garantia_meses)
+            INSERT INTO assets (
+                cliente_id, fornecedor_id, nome_equipamento, tag_patrimonio, categoria,
+                marca, modelo, numero_serie, data_compra, garantia_meses,
+                localizacao_setor, observacoes, status
+            ) VALUES (
+                :cliente_id, :fornecedor_id, :nome_equipamento, :tag_patrimonio, :categoria,
+                :marca, :modelo, :numero_serie, :data_compra, :garantia_meses,
+                :localizacao_setor, :observacoes, :status
+            )
         ");
-        
-        $stmt->bindParam(':cliente_id', $data['cliente_id']);
-        $stmt->bindParam(':fornecedor_id', $data['fornecedor_id']);
-        $stmt->bindParam(':nome_equipamento', $data['nome_equipamento']);
-        $stmt->bindParam(':numero_serie', $data['numero_serie']);
-        $stmt->bindParam(':data_compra', $data['data_compra']);
-        $stmt->bindParam(':garantia_meses', $data['garantia_meses']);
-        
+
+        $fornecedorId = !empty($data['fornecedor_id']) ? (int)$data['fornecedor_id'] : null;
+        $clienteId = !empty($data['cliente_id']) ? (int)$data['cliente_id'] : null;
+        $status = in_array($data['status'] ?? 'ativo', ['ativo', 'manutencao', 'baixado'], true) ? $data['status'] : 'ativo';
+
+        $stmt->bindValue(':cliente_id', $clienteId, $clienteId === null ? \PDO::PARAM_NULL : \PDO::PARAM_INT);
+        $stmt->bindValue(':fornecedor_id', $fornecedorId, $fornecedorId === null ? \PDO::PARAM_NULL : \PDO::PARAM_INT);
+        $stmt->bindValue(':nome_equipamento', $data['nome_equipamento']);
+        $stmt->bindValue(':tag_patrimonio', ($data['tag_patrimonio'] ?? '') !== '' ? $data['tag_patrimonio'] : null);
+        $stmt->bindValue(':categoria', ($data['categoria'] ?? '') !== '' ? $data['categoria'] : 'Computador / Notebook');
+        $stmt->bindValue(':marca', ($data['marca'] ?? '') !== '' ? $data['marca'] : null);
+        $stmt->bindValue(':modelo', ($data['modelo'] ?? '') !== '' ? $data['modelo'] : null);
+        $stmt->bindValue(':numero_serie', ($data['numero_serie'] ?? '') !== '' ? $data['numero_serie'] : null);
+        $stmt->bindValue(':data_compra', !empty($data['data_compra']) ? $data['data_compra'] : null);
+        $stmt->bindValue(':garantia_meses', (int)($data['garantia_meses'] ?? 0), \PDO::PARAM_INT);
+        $stmt->bindValue(':localizacao_setor', ($data['localizacao_setor'] ?? '') !== '' ? $data['localizacao_setor'] : null);
+        $stmt->bindValue(':observacoes', ($data['observacoes'] ?? '') !== '' ? $data['observacoes'] : null);
+        $stmt->bindValue(':status', $status);
+
+        return $stmt->execute();
+    }
+
+    public function updateAsset($id, $data) {
+        $stmt = $this->db->prepare("
+            UPDATE assets SET
+                cliente_id = COALESCE(:cliente_id, cliente_id),
+                fornecedor_id = :fornecedor_id,
+                nome_equipamento = :nome_equipamento,
+                tag_patrimonio = :tag_patrimonio,
+                categoria = :categoria,
+                marca = :marca,
+                modelo = :modelo,
+                numero_serie = :numero_serie,
+                data_compra = :data_compra,
+                garantia_meses = :garantia_meses,
+                localizacao_setor = :localizacao_setor,
+                observacoes = :observacoes,
+                status = :status
+            WHERE id = :id
+        ");
+        $fornecedorId = !empty($data['fornecedor_id']) ? (int)$data['fornecedor_id'] : null;
+        $clienteId = !empty($data['cliente_id']) ? (int)$data['cliente_id'] : null;
+        $status = in_array($data['status'] ?? 'ativo', ['ativo', 'manutencao', 'baixado'], true) ? $data['status'] : 'ativo';
+
+        $stmt->bindValue(':cliente_id', $clienteId, $clienteId === null ? \PDO::PARAM_NULL : \PDO::PARAM_INT);
+        $stmt->bindValue(':fornecedor_id', $fornecedorId, $fornecedorId === null ? \PDO::PARAM_NULL : \PDO::PARAM_INT);
+        $stmt->bindValue(':nome_equipamento', $data['nome_equipamento']);
+        $stmt->bindValue(':tag_patrimonio', ($data['tag_patrimonio'] ?? '') !== '' ? $data['tag_patrimonio'] : null);
+        $stmt->bindValue(':categoria', ($data['categoria'] ?? '') !== '' ? $data['categoria'] : 'Computador / Notebook');
+        $stmt->bindValue(':marca', ($data['marca'] ?? '') !== '' ? $data['marca'] : null);
+        $stmt->bindValue(':modelo', ($data['modelo'] ?? '') !== '' ? $data['modelo'] : null);
+        $stmt->bindValue(':numero_serie', ($data['numero_serie'] ?? '') !== '' ? $data['numero_serie'] : null);
+        $stmt->bindValue(':data_compra', !empty($data['data_compra']) ? $data['data_compra'] : null);
+        $stmt->bindValue(':garantia_meses', (int)($data['garantia_meses'] ?? 0), \PDO::PARAM_INT);
+        $stmt->bindValue(':localizacao_setor', ($data['localizacao_setor'] ?? '') !== '' ? $data['localizacao_setor'] : null);
+        $stmt->bindValue(':observacoes', ($data['observacoes'] ?? '') !== '' ? $data['observacoes'] : null);
+        $stmt->bindValue(':status', $status);
+        $stmt->bindValue(':id', (int)$id, \PDO::PARAM_INT);
+
+        return $stmt->execute();
+    }
+
+    public function deleteAsset($id) {
+        $stmt = $this->db->prepare("DELETE FROM assets WHERE id = :id");
+        $stmt->bindValue(':id', (int)$id, \PDO::PARAM_INT);
         return $stmt->execute();
     }
 

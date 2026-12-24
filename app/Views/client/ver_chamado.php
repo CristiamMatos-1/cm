@@ -1,11 +1,19 @@
 <?php require_once APP_PATH . '/Views/layout/header.php'; ?>
 
 <div class="max-w-4xl mx-auto">
-    <div class="flex items-center justify-between mb-6">
+    <div class="flex flex-wrap items-center justify-between gap-3 mb-6">
         <h2 class="text-2xl font-bold text-gray-800">Detalhes do Chamado #<?= htmlspecialchars($chamado['id']) ?></h2>
-        <a href="<?= BASE_URL ?>/client/chamados" class="text-gray-500 hover:text-gray-700">
-            <i class="fas fa-arrow-left mr-1"></i> Voltar
-        </a>
+        <div class="flex flex-wrap items-center gap-2">
+            <a href="<?= BASE_URL ?>/client/imprimirChamado/<?= (int)$chamado['id'] ?>" target="_blank" class="bg-corpBlue-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold hover:bg-corpBlue-700">
+                <i class="fas fa-print mr-1"></i> Imprimir (A4)
+            </a>
+            <a href="<?= BASE_URL ?>/client/pdfChamado/<?= (int)$chamado['id'] ?>" class="bg-red-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold hover:bg-red-700">
+                <i class="fas fa-file-pdf mr-1"></i> Baixar PDF
+            </a>
+            <a href="<?= BASE_URL ?>/client/chamados" class="text-gray-500 hover:text-gray-700 text-sm ml-1">
+                <i class="fas fa-arrow-left mr-1"></i> Voltar
+            </a>
+        </div>
     </div>
 
     <div class="bg-white rounded-lg shadow-sm p-6 mb-6">

@@ -99,8 +99,131 @@ class NotificacaoDispatcher
             $this->dispatchMultiChannel($summary, (int)$inv['cliente_id'], $inv['cliente_nome'], $inv['cliente_email'], $inv['cliente_telefone'] ?? '', $tipo, 'mp_pagamentos', (int)$inv['id'], $subject, $html, $text);
         }
 
+        // 5. Contratos Recorrentes Mensais: gera fatura do mês e dispara lembrete antes e no dia do vencimento
+        $this->processMonthlyContracts($summary);
+
+        // 6. Orçamentos Pendentes / Em Aberto: dispara mensagem personalizável (E-mail + WhatsApp)
+        $this->processPendingBudgets($summary);
+
         $summary['finished_at'] = date('Y-m-d H:i:s');
         return $summary;
+    }
+
+    public static function renderTemplate(string $template, array $vars): string
+    {
+        $replace = [];
+        foreach ($vars as $k => $v) {
+            $replace['{{' . $k . '}}'] = (string)$v;
+        }
+        return strtr($template, $replace);
+    }
+
+    private function processMonthlyContracts(array &$summary): void
+    {
+        $tpl = $this->repo->getMessageTemplate('contrato_vencimento');
+        if ($tpl && empty($tpl['ativo'])) {
+            return;
+        }
+
+        $cooldown = max(1, (int)($tpl['cooldown_horas'] ?? $this->cooldownHours));
+        $assuntoBase = (string)($tpl['assunto_email'] ?? 'DevSolutio — Lembrete de Mensalidade do Contrato ({{vencimento}})');
+        $corpoBase = (string)($tpl['template_mensagem'] ?? "Olá, {{nome_cliente}}! Passando para lembrar que a mensalidade do seu contrato DevSolutio ({{descricao}}) no valor de R$ {{valor}} vence em {{vencimento}}. Você pode pagar rapidamente via Pix, Cartão ou Boleto pelo link: {{link_pagamento}}. Qualquer dúvida, conte com a nossa equipe!");
+
+        $pagService = new \Modules\Pagamentos\Services\PagamentoService();
+        $competencia = date('Y-m');
+        $limitDate = date('Y-m-d', strtotime('+' . $this->daysBefore . ' days'));
+
+        foreach ($this->repo->findActiveAutoBillingContracts() as $c) {
+            try {
+                $cob = $pagService->obterOuCriarCobrancaContratoMes($c, $competencia);
+                if (($cob['status'] ?? '') === 'pago') {
+                    continue;
+                }
+                $dia = max(1, min(28, (int)($c['dia_vencimento'] ?? 10)));
+                $vencIso = $competencia . '-' . str_pad((string)$dia, 2, '0', STR_PAD_LEFT);
+                if ($vencIso > $limitDate) {
+                    continue;
+                }
+
+                $linkPag = Env::appUrl('m/pagamentos/pagar/' . (int)$cob['id']);
+                $valorFmt = number_format((float)$c['valor_mensal'], 2, ',', '.');
+                $vencFmt = date('d/m/Y', strtotime($vencIso));
+                $descContrato = !empty($c['objeto_contrato']) ? (string)$c['objeto_contrato'] : ('Contrato #' . (int)$c['id']);
+
+                $vars = [
+                    'nome_cliente'   => $c['cliente_nome'] ?? 'Cliente',
+                    'contrato_id'    => (string)$c['id'],
+                    'descricao'      => $descContrato,
+                    'valor'          => $valorFmt,
+                    'vencimento'     => $vencFmt,
+                    'link_pagamento' => $linkPag,
+                ];
+                $subject = self::renderTemplate($assuntoBase, $vars);
+                $text = self::renderTemplate($corpoBase, $vars);
+                $html = '<p>' . nl2br(Security::esc($text)) . '</p>'
+                    . '<p style="margin:20px 0;"><a href="' . Security::esc($linkPag) . '" style="display:inline-block;padding:12px 22px;background:#059669;color:#fff;text-decoration:none;border-radius:6px;font-weight:bold;">Pagar Mensalidade Agora (Pix / Cartão / Boleto)</a></p>';
+
+                $this->dispatchMultiChannel(
+                    $summary,
+                    (int)$c['cliente_id'],
+                    (string)$c['cliente_nome'],
+                    (string)($c['cliente_email'] ?? ''),
+                    (string)($c['cliente_telefone'] ?? ''),
+                    'contrato_vencimento',
+                    'contracts',
+                    (int)$c['id'],
+                    $subject,
+                    $html,
+                    $text,
+                    $cooldown
+                );
+            } catch (\Throwable $e) {
+                $summary['errors']++;
+                error_log('[NotificacaoDispatcher][Contrato #' . (int)$c['id'] . '] ' . $e->getMessage());
+            }
+        }
+    }
+
+    private function processPendingBudgets(array &$summary): void
+    {
+        $tpl = $this->repo->getMessageTemplate('orcamento_pendente');
+        if ($tpl && empty($tpl['ativo'])) {
+            return;
+        }
+
+        $cooldown = max(1, (int)($tpl['cooldown_horas'] ?? 48));
+        $assuntoBase = (string)($tpl['assunto_email'] ?? 'DevSolutio — Seu orçamento {{titulo_orcamento}} aguarda sua aprovação');
+        $corpoBase = (string)($tpl['template_mensagem'] ?? 'Olá, {{nome_cliente}}! Que alegria ter você como nosso cliente na DevSolutio! 😊 Passando rapidamente para dar as boas-vindas e lembrar que temos um orçamento em aberto esperando por você ({{titulo_orcamento}} - R$ {{valor}}). Se tiver qualquer dúvida ou quiser fazer algum ajuste, estamos à disposição para conversar. Você pode revisar e aprovar diretamente pelo link abaixo: {{link_orcamento}}. Um forte abraço, Equipe DevSolutio!');
+
+        foreach ($this->repo->findPendingBudgets() as $b) {
+            $link = Env::appUrl('auth/autorizarOrcamento/' . rawurlencode((string)$b['token_autorizacao']));
+            $valorFmt = number_format((float)$b['valor_total'], 2, ',', '.');
+            $vars = [
+                'nome_cliente'     => $b['cliente_nome'] ?? 'Cliente',
+                'titulo_orcamento' => $b['titulo'] ?? ('Orçamento #' . (int)$b['id']),
+                'valor'            => $valorFmt,
+                'link_orcamento'   => $link,
+            ];
+            $subject = self::renderTemplate($assuntoBase, $vars);
+            $text = self::renderTemplate($corpoBase, $vars);
+            $html = '<p>' . nl2br(Security::esc($text)) . '</p>'
+                . '<p style="margin:20px 0;"><a href="' . Security::esc($link) . '" style="display:inline-block;padding:12px 22px;background:#1e3a8a;color:#fff;text-decoration:none;border-radius:6px;font-weight:bold;">Revisar e Aprovar Orçamento</a></p>';
+
+            $this->dispatchMultiChannel(
+                $summary,
+                (int)$b['cliente_id'],
+                (string)$b['cliente_nome'],
+                (string)($b['cliente_email'] ?? ''),
+                (string)($b['cliente_telefone'] ?? ''),
+                'orcamento_pendente_lembrete',
+                'budgets',
+                (int)$b['id'],
+                $subject,
+                $html,
+                $text,
+                $cooldown
+            );
+        }
     }
 
     private function dispatchMultiChannel(
@@ -114,8 +237,10 @@ class NotificacaoDispatcher
         int $entidadeId,
         string $subject,
         string $html,
-        string $text
+        string $text,
+        ?int $overrideCooldownHours = null
     ): void {
+        $cooldown = $overrideCooldownHours !== null ? max(1, $overrideCooldownHours) : $this->cooldownHours;
         $targets = [
             ['channel' => $this->emailChannel, 'contact' => trim($email)],
             ['channel' => $this->whatsappChannel, 'contact' => trim($phone)],
@@ -129,7 +254,7 @@ class NotificacaoDispatcher
                 continue;
             }
 
-            if ($this->repo->isInCooldown($contact, $tipoPendencia, $entidadeTipo, $entidadeId, $channel->name(), $this->cooldownHours)) {
+            if ($this->repo->isInCooldown($contact, $tipoPendencia, $entidadeTipo, $entidadeId, $channel->name(), $cooldown)) {
                 $summary['skipped_cooldown']++;
                 continue;
             }

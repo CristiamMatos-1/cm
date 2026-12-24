@@ -30,13 +30,18 @@ use app\Helpers\UI;
             $flashList = $_SESSION['flash'] ?? [];
             unset($_SESSION['flash']);
         ?>
-            <div class="no-print flex justify-between items-center mb-4">
+            <div class="no-print flex flex-wrap justify-between items-center gap-2 mb-4">
                 <a href="<?= BASE_URL ?>/auth" class="text-xs text-blue-800 hover:underline font-medium">
                     <i class="fas fa-sign-in-alt mr-1"></i> Acessar Portal do Cliente
                 </a>
-                <button type="button" onclick="window.print()" class="bg-gray-800 text-white px-4 py-2 rounded-lg text-xs font-semibold hover:bg-gray-900">
-                    <i class="fas fa-print mr-1"></i> Imprimir / Salvar em PDF
-                </button>
+                <div class="flex gap-2">
+                    <a href="<?= BASE_URL ?>/m/marketing/imprimirPublica/<?= rawurlencode($projeto['token_aprovacao']) ?>" target="_blank" class="bg-blue-900 text-white px-4 py-2 rounded-lg text-xs font-semibold hover:bg-blue-950">
+                        <i class="fas fa-print mr-1"></i> Imprimir (A4 Timbrado)
+                    </a>
+                    <a href="<?= BASE_URL ?>/m/marketing/pdfPublica/<?= rawurlencode($projeto['token_aprovacao']) ?>" class="bg-red-600 text-white px-4 py-2 rounded-lg text-xs font-semibold hover:bg-red-700">
+                        <i class="fas fa-file-pdf mr-1"></i> Baixar em PDF
+                    </a>
+                </div>
             </div>
 
             <?php foreach ($flashList as $fl): ?>

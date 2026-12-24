@@ -47,8 +47,10 @@
                                 <?= ucfirst($p['status']) ?>
                             </span>
                         </td>
-                        <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                            <a href="<?= BASE_URL ?>/admin/editarProjeto/<?= $p['id'] ?>" class="text-indigo-600 hover:text-indigo-900">Gerenciar</a>
+                        <td class="px-6 py-4 whitespace-nowrap text-right text-xs font-medium space-x-2">
+                            <a href="<?= BASE_URL ?>/admin/imprimirProjeto/<?= (int)$p['id'] ?>" target="_blank" class="text-corpBlue-600 hover:underline" title="Imprimir A4 Timbrado"><i class="fas fa-print"></i> Imprimir</a>
+                            <a href="<?= BASE_URL ?>/admin/pdfProjeto/<?= (int)$p['id'] ?>" class="text-red-600 hover:underline" title="Baixar PDF Timbrado"><i class="fas fa-file-pdf"></i> PDF</a>
+                            <a href="<?= BASE_URL ?>/admin/editarProjeto/<?= (int)$p['id'] ?>" class="text-indigo-600 hover:text-indigo-900 font-semibold">Gerenciar</a>
                         </td>
                     </tr>
                     <?php endforeach; ?>

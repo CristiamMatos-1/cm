@@ -54,7 +54,7 @@ final class PagamentoService
         $valor = round((float)str_replace(',', '.', (string)($input['valor'] ?? 0)), 2);
         $descricao = trim((string)($input['descricao'] ?? 'Cobrança de Serviço'));
         $vencimento = !empty($input['vencimento']) ? (string)$input['vencimento'] : date('Y-m-d', strtotime('+5 days'));
-        $origemTipo = in_array($input['origem_tipo'] ?? 'avulso', ['marketing_mensalidade', 'os', 'contrato', 'avulso'], true)
+        $origemTipo = in_array($input['origem_tipo'] ?? 'avulso', ['marketing_mensalidade', 'os', 'contrato', 'avulso', 'venda', 'orcamento'], true)
             ? (string)$input['origem_tipo']
             : 'avulso';
         $origemId = !empty($input['origem_id']) ? (int)$input['origem_id'] : null;
@@ -468,7 +468,8 @@ final class PagamentoService
             ]);
 
             // Baixa automática idempotente quando o pagamento é aprovado
-            if ($novoStatus === 'pago' && !$jaEstavaPago) {
+            $settledNow = ($novoStatus === 'pago' && !$jaEstavaPago);
+            if ($settledNow) {
                 $this->efetuarBaixaRelacionada($pdo, $cobranca);
             } elseif (in_array($novoStatus, ['cancelado', 'estornado'], true) && !empty($cobranca['financeiro_contabil_id'])) {
                 $updFin = $pdo->prepare("UPDATE financeiro_contabil SET status = 'cancelado' WHERE id = :fid");
@@ -478,11 +479,20 @@ final class PagamentoService
 
             $pdo->commit();
 
+            if ($settledNow) {
+                $this->notificarPagamentoConfirmado($cobranca, [
+                    'Forma'       => strtoupper((string)($paymentData['payment_method_id'] ?? 'Mercado Pago')),
+                    'ID MP'       => (string)($paymentData['mp_payment_id'] ?? '-'),
+                    'Status MP'   => (string)($paymentData['mp_status'] ?? 'approved'),
+                    'Confirmação' => 'Automática (Mercado Pago / Webhook)',
+                ]);
+            }
+
             return [
                 'id'        => $cobrancaId,
                 'status'    => $novoStatus,
                 'mp_status' => $paymentData['mp_status'] ?? null,
-                'settled'   => $novoStatus === 'pago' && !$jaEstavaPago,
+                'settled'   => $settledNow,
             ];
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {
@@ -517,6 +527,10 @@ final class PagamentoService
 
             $this->efetuarBaixaRelacionada($pdo, $cobranca);
             $pdo->commit();
+
+            $this->notificarPagamentoConfirmado($cobranca, [
+                'Confirmação' => 'Baixa Manual Administrativa',
+            ]);
             return true;
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {
@@ -524,6 +538,64 @@ final class PagamentoService
             }
             throw $e;
         }
+    }
+
+    /**
+     * Retorna ou cria de forma idempotente a cobrança mensal (mp_pagamentos) de um contrato para a competência informada.
+     */
+    public function obterOuCriarCobrancaContratoMes(array $contrato, ?string $competencia = null): array
+    {
+        $competencia = $competencia ?: date('Y-m');
+        $contratoId = (int)($contrato['id'] ?? 0);
+        $clienteId = (int)($contrato['cliente_id'] ?? 0);
+        if ($contratoId <= 0 || $clienteId <= 0) {
+            throw new RuntimeException('Contrato inválido para geração de cobrança.');
+        }
+
+        $pdo = Database::connection();
+        $chk = $pdo->prepare("
+            SELECT id, external_reference, status, valor, vencimento
+            FROM mp_pagamentos
+            WHERE origem_tipo = 'contrato' AND origem_id = :oid AND competencia = :comp
+            ORDER BY id DESC
+            LIMIT 1
+        ");
+        $chk->bindValue(':oid', $contratoId, PDO::PARAM_INT);
+        $chk->bindValue(':comp', $competencia);
+        $chk->execute();
+        $existing = $chk->fetch();
+        if ($existing) {
+            return [
+                'id'                 => (int)$existing['id'],
+                'external_reference' => (string)$existing['external_reference'],
+                'status'             => (string)$existing['status'],
+                'created'            => false,
+            ];
+        }
+
+        $dia = max(1, min(28, (int)($contrato['dia_vencimento'] ?? 10)));
+        $vencimento = $competencia . '-' . str_pad((string)$dia, 2, '0', STR_PAD_LEFT);
+        $desc = 'Mensalidade Contrato #' . $contratoId . ' (' . $competencia . ')';
+        if (!empty($contrato['objeto_contrato'])) {
+            $desc .= ' — ' . mb_substr((string)$contrato['objeto_contrato'], 0, 80);
+        }
+
+        $created = $this->criarCobranca([
+            'cliente_id'  => $clienteId,
+            'origem_tipo' => 'contrato',
+            'origem_id'   => $contratoId,
+            'competencia' => $competencia,
+            'descricao'   => $desc,
+            'valor'       => (float)$contrato['valor_mensal'],
+            'vencimento'  => $vencimento,
+        ]);
+
+        return [
+            'id'                 => (int)$created['id'],
+            'external_reference' => (string)$created['external_reference'],
+            'status'             => 'pendente',
+            'created'            => true,
+        ];
     }
 
     /**
@@ -563,10 +635,52 @@ final class PagamentoService
             $updFin->execute();
         }
 
-        if (($cobranca['origem_tipo'] ?? '') === 'os' && !empty($cobranca['origem_id'])) {
+        $origemTipo = (string)($cobranca['origem_tipo'] ?? '');
+        $origemId = !empty($cobranca['origem_id']) ? (int)$cobranca['origem_id'] : 0;
+
+        if ($origemTipo === 'os' && $origemId > 0) {
             $updOs = $pdo->prepare('UPDATE os_ordens SET pago = 1 WHERE id = :oid');
-            $updOs->bindValue(':oid', (int)$cobranca['origem_id'], PDO::PARAM_INT);
+            $updOs->bindValue(':oid', $origemId, PDO::PARAM_INT);
             $updOs->execute();
+        } elseif ($origemTipo === 'venda' && $origemId > 0) {
+            $updVenda = $pdo->prepare("UPDATE vendas SET status = 'paga', pagar_depois = 0, pago_em = COALESCE(pago_em, NOW()) WHERE id = :oid");
+            $updVenda->bindValue(':oid', $origemId, PDO::PARAM_INT);
+            $updVenda->execute();
+        } elseif ($origemTipo === 'orcamento' && $origemId > 0) {
+            $updBud = $pdo->prepare("UPDATE budgets SET pagar_depois = 0 WHERE id = :oid");
+            $updBud->bindValue(':oid', $origemId, PDO::PARAM_INT);
+            $updBud->execute();
+        } elseif ($origemTipo === 'avulso' && $origemId > 0) {
+            $updAv = $pdo->prepare("UPDATE avulso_services SET status = 'concluido', pagar_depois = 0, updated_at = NOW() WHERE id = :oid");
+            $updAv->bindValue(':oid', $origemId, PDO::PARAM_INT);
+            $updAv->execute();
+        }
+    }
+
+    private function notificarPagamentoConfirmado(array $cobranca, array $extra = []): void
+    {
+        try {
+            $full = $this->repo->findById((int)$cobranca['id']) ?: $cobranca;
+            $valorFmt = 'R$ ' . number_format((float)($full['valor'] ?? 0), 2, ',', '.');
+            $details = array_merge([
+                'Cobrança ID' => '#' . (int)$full['id'],
+                'Referência'  => (string)($full['external_reference'] ?? '-'),
+                'Cliente'     => (string)($full['cliente_nome'] ?? 'Cliente #' . (int)($full['cliente_id'] ?? 0)),
+                'Descrição'   => (string)($full['descricao'] ?? '-'),
+                'Origem'      => strtoupper((string)($full['origem_tipo'] ?? 'avulso')) . (!empty($full['origem_id']) ? ' #' . (int)$full['origem_id'] : ''),
+                'Valor Pago'  => $valorFmt,
+                'Data/Hora'   => date('d/m/Y H:i:s'),
+            ], $extra);
+
+            \app\Services\AdminMirrorNotifier::notifyAdmin(
+                'PAGAMENTO CONFIRMADO — ' . $valorFmt . ' (' . ($full['cliente_nome'] ?? 'Cliente') . ')',
+                'Pagamento Efetuado e Confirmado no Sistema',
+                $details,
+                \Config\Env::appUrl('m/pagamentos/pagar/' . (int)$full['id']),
+                true
+            );
+        } catch (Throwable $e) {
+            error_log('[PagamentoService][Mirror] ' . $e->getMessage());
         }
     }
 }

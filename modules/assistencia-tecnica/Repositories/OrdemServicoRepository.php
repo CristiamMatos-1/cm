@@ -56,10 +56,12 @@ class OrdemServicoRepository
         $stmt = $this->db->prepare("
             SELECT o.*, c.nome AS cliente_nome, c.cpf_cnpj AS cliente_cpf_cnpj,
                    c.telefone AS cliente_telefone, c.email AS cliente_email,
-                   t.nome AS tecnico_nome
+                   t.nome AS tecnico_nome,
+                   a.nome_equipamento AS asset_nome, a.tag_patrimonio AS asset_tag
             FROM os_ordens o
             JOIN users c ON c.id = o.cliente_id
             LEFT JOIN users t ON t.id = o.tecnico_id
+            LEFT JOIN assets a ON a.id = o.asset_id
             WHERE o.id = :id
             LIMIT 1
         ");
@@ -67,6 +69,19 @@ class OrdemServicoRepository
         $stmt->execute();
         $row = $stmt->fetch();
         return $row ?: null;
+    }
+
+    public function getAssetsByClient(int $clienteId): array
+    {
+        $stmt = $this->db->prepare("
+            SELECT id, nome_equipamento, tag_patrimonio, categoria, marca, modelo, numero_serie
+            FROM assets
+            WHERE cliente_id = :cid
+            ORDER BY nome_equipamento ASC
+        ");
+        $stmt->bindValue(':cid', $clienteId, PDO::PARAM_INT);
+        $stmt->execute();
+        return $stmt->fetchAll();
     }
 
     public function findByToken(string $token): ?array
@@ -93,13 +108,13 @@ class OrdemServicoRepository
     {
         $stmt = $this->db->prepare("
             INSERT INTO os_ordens (
-                codigo_os, cliente_id, tecnico_id, tipo_equipamento, marca, modelo,
+                codigo_os, cliente_id, tecnico_id, asset_id, tipo_equipamento, marca, modelo,
                 numero_serie, acessorios_deixados, descricao_servico, defeito_relatado,
                 checklist_entrada, laudo_inicial, solucao_aplicada, usou_pecas, pecas_trocadas,
                 valor_pecas, valor_mao_obra, valor_total,
                 status, token_aprovacao
             ) VALUES (
-                :codigo_os, :cliente_id, :tecnico_id, :tipo_equipamento, :marca, :modelo,
+                :codigo_os, :cliente_id, :tecnico_id, :asset_id, :tipo_equipamento, :marca, :modelo,
                 :numero_serie, :acessorios_deixados, :descricao_servico, :defeito_relatado,
                 :checklist_entrada, :laudo_inicial, :solucao_aplicada, :usou_pecas, :pecas_trocadas,
                 :valor_pecas, :valor_mao_obra, :valor_total,
@@ -113,6 +128,7 @@ class OrdemServicoRepository
         $stmt->bindValue(':codigo_os', $data['codigo_os']);
         $stmt->bindValue(':cliente_id', (int)$data['cliente_id'], PDO::PARAM_INT);
         $stmt->bindValue(':tecnico_id', !empty($data['tecnico_id']) ? (int)$data['tecnico_id'] : null, PDO::PARAM_INT);
+        $stmt->bindValue(':asset_id', !empty($data['asset_id']) ? (int)$data['asset_id'] : null, PDO::PARAM_INT);
         $stmt->bindValue(':tipo_equipamento', $data['tipo_equipamento']);
         $stmt->bindValue(':marca', $data['marca']);
         $stmt->bindValue(':modelo', $data['modelo']);

@@ -33,19 +33,25 @@
                     <?php else: ?>
                         <?php foreach ($contratos as $c): ?>
                         <tr>
-                            <td class="px-6 py-4 text-sm font-medium text-gray-900"><?= htmlspecialchars($c['cliente_nome']) ?></td>
-                            <td class="px-6 py-4 text-sm text-gray-600">R$ <?= number_format($c['valor_mensal'], 2, ',', '.') ?></td>
-                            <td class="px-6 py-4 text-sm text-gray-600"><?= date('d/m/Y', strtotime($c['data_validade'])) ?></td>
-                            <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                            <?php if(!empty($c['cliente_telefone'])): ?>
-                                <?php 
-                                    $zap = preg_replace('/\D/', '', $c['cliente_telefone']);
-                                    $msg = urlencode("Olá " . $c['cliente_nome'] . "! Informamos que seu contrato #" . $c['id'] . " conosco encontra-se " . ($c['status'] === 'ativo' ? 'Ativo' : 'Inativo') . ". O valor mensal é de R$ " . number_format($c['valor_mensal'], 2, ',', '.') . " com validade até " . date('d/m/Y', strtotime($c['data_validade'])) . ".");
-                                ?>
-                                <a href="https://wa.me/55<?= $zap ?>?text=<?= $msg ?>" target="_blank" class="text-green-600 hover:text-green-900 mr-3" title="Notificar via WhatsApp"><i class="fab fa-whatsapp text-lg"></i></a>
-                            <?php endif; ?>
-                            <a href="<?= BASE_URL ?>/admin/editarContrato/<?= $c['id'] ?>" class="text-indigo-600 hover:text-indigo-900">Editar</a>
-                        </td>
+                            <td class="px-4 py-3 text-sm font-medium text-gray-900">
+                                <?= htmlspecialchars($c['cliente_nome']) ?>
+                                <div class="text-xs text-gray-500">Venc. dia <?= (int)($c['dia_vencimento'] ?? 10) ?><?= !empty($c['objeto_contrato']) ? ' · ' . htmlspecialchars(mb_substr((string)$c['objeto_contrato'], 0, 35)) : '' ?></div>
+                            </td>
+                            <td class="px-4 py-3 text-sm text-gray-600 whitespace-nowrap">R$ <?= number_format((float)$c['valor_mensal'], 2, ',', '.') ?></td>
+                            <td class="px-4 py-3 text-sm text-gray-600 whitespace-nowrap"><?= date('d/m/Y', strtotime($c['data_validade'])) ?></td>
+                            <td class="px-4 py-3 whitespace-nowrap text-right text-xs font-medium space-x-2">
+                                <a href="<?= BASE_URL ?>/admin/imprimirContrato/<?= (int)$c['id'] ?>" target="_blank" class="text-corpBlue-600 hover:underline" title="Imprimir A4 Timbrado"><i class="fas fa-print"></i></a>
+                                <a href="<?= BASE_URL ?>/admin/pdfContrato/<?= (int)$c['id'] ?>" class="text-red-600 hover:underline" title="Baixar PDF Timbrado"><i class="fas fa-file-pdf"></i></a>
+                                <?php if(!empty($c['cliente_telefone'])): ?>
+                                    <?php 
+                                        $zap = preg_replace('/\D/', '', $c['cliente_telefone']);
+                                        if (strpos($zap, '55') !== 0) $zap = '55' . $zap;
+                                        $msg = urlencode("Olá " . $c['cliente_nome'] . "! Seu contrato #" . $c['id'] . " na DevSolutio está " . (($c['status'] ?? 'ativo') === 'ativo' ? 'Ativo' : 'Inativo') . ". Valor mensal: R$ " . number_format((float)$c['valor_mensal'], 2, ',', '.') . " (vencimento todo dia " . (int)($c['dia_vencimento'] ?? 10) . ").");
+                                    ?>
+                                    <a href="https://wa.me/<?= $zap ?>?text=<?= $msg ?>" target="_blank" class="text-green-600 hover:text-green-900" title="Notificar via WhatsApp"><i class="fab fa-whatsapp text-base"></i></a>
+                                <?php endif; ?>
+                                <a href="<?= BASE_URL ?>/admin/editarContrato/<?= (int)$c['id'] ?>" class="text-indigo-600 hover:text-indigo-900 font-semibold">Editar</a>
+                            </td>
                         </tr>
                         <?php endforeach; ?>
                     <?php endif; ?>
@@ -63,10 +69,10 @@
             <table class="min-w-full divide-y divide-gray-200">
                 <thead class="bg-white">
                     <tr>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">NF</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Cliente</th>
-                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Data</th>
-                        <th class="px-6 py-3"></th>
+                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">NF</th>
+                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Cliente</th>
+                        <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Data</th>
+                        <th class="px-4 py-3"></th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-gray-200">
@@ -75,14 +81,22 @@
                     <?php else: ?>
                         <?php foreach ($notas as $n): ?>
                         <tr>
-                            <td class="px-6 py-4 text-sm font-medium text-gray-900">#<?= htmlspecialchars($n['numero_nf']) ?></td>
-                            <td class="px-6 py-4 text-sm text-gray-600"><?= htmlspecialchars($n['cliente_nome']) ?></td>
-                            <td class="px-6 py-4 text-sm text-gray-600"><?= date('d/m/Y', strtotime($n['data_emissao'])) ?></td>
-                            <td class="px-6 py-4 text-right text-sm">
-                                <a href="<?= BASE_URL . '/' . htmlspecialchars($n['arquivo_url']) ?>" target="_blank" class="text-corpBlue-600 hover:text-corpBlue-900 mr-3">
-                                    <i class="fas fa-file-pdf"></i> Visualizar
+                            <td class="px-4 py-3 text-sm font-medium text-gray-900">
+                                <span class="text-[10px] bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded font-bold"><?= htmlspecialchars($n['tipo_nf'] ?? 'NFS-e') ?></span>
+                                #<?= htmlspecialchars($n['numero_nf']) ?>
+                            </td>
+                            <td class="px-4 py-3 text-sm text-gray-600"><?= htmlspecialchars($n['cliente_nome']) ?></td>
+                            <td class="px-4 py-3 text-sm text-gray-600 whitespace-nowrap"><?= date('d/m/Y', strtotime($n['data_emissao'])) ?></td>
+                            <td class="px-4 py-3 text-right text-xs space-x-2 whitespace-nowrap">
+                                <a href="<?= BASE_URL . '/' . htmlspecialchars($n['arquivo_url']) ?>" target="_blank" class="text-red-600 hover:underline font-semibold">
+                                    <i class="fas fa-file-pdf"></i> PDF
                                 </a>
-                                <a href="<?= BASE_URL ?>/admin/editarNota/<?= $n['id'] ?>" class="text-indigo-600 hover:text-indigo-900">Editar</a>
+                                <?php if (!empty($n['arquivo_xml_url'])): ?>
+                                <a href="<?= BASE_URL . '/' . htmlspecialchars($n['arquivo_xml_url']) ?>" target="_blank" class="text-blue-600 hover:underline font-semibold">
+                                    <i class="fas fa-file-code"></i> XML
+                                </a>
+                                <?php endif; ?>
+                                <a href="<?= BASE_URL ?>/admin/editarNota/<?= (int)$n['id'] ?>" class="text-indigo-600 hover:text-indigo-900 font-semibold">Editar</a>
                             </td>
                         </tr>
                         <?php endforeach; ?>

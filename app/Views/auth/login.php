@@ -1,11 +1,15 @@
+<?php
+$activeTab = $activeTab ?? 'login';
+$old = $oldReg ?? [];
+$oldTipo = ($old['tipo_pessoa'] ?? 'PF') === 'PJ' ? 'PJ' : 'PF';
+?>
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Login - ITSM & Helpdesk</title>
+    <title>Portal DevSolutio — Acesso e Cadastro</title>
     <script src="https://cdn.tailwindcss.com"></script>
-    <!-- Configuração de cores personalizadas do Tailwind para azul corporativo -->
     <script>
         tailwind.config = {
             theme: {
@@ -24,157 +28,317 @@
             }
         }
     </script>
-    <style>
-        .form-section {
-            transition: all 0.3s ease-in-out;
-        }
-        .hidden {
-            display: none;
-        }
-    </style>
 </head>
-<body class="bg-gray-100 flex items-center justify-center min-h-screen p-4">
+<body class="bg-slate-100 flex items-center justify-center min-h-screen p-4">
 
-    <div class="w-full max-w-md bg-white rounded-xl shadow-lg overflow-hidden">
-        <!-- Header / Logo -->
-        <div class="bg-corpBlue-700 text-white p-6 text-center">
-            <h1 class="text-2xl font-bold tracking-wider">ITSM Helpdesk</h1>
-            <p class="text-corpBlue-100 text-sm mt-1">Gestão de Serviços e Assistência Técnica</p>
+    <div id="auth-card" class="w-full <?= $activeTab === 'register' ? 'max-w-3xl' : 'max-w-md' ?> bg-white rounded-2xl shadow-xl overflow-hidden transition-all">
+        <!-- Header -->
+        <div class="bg-corpBlue-900 text-white p-6 text-center">
+            <h1 class="text-2xl font-bold tracking-wider">DevSolutio</h1>
+            <p class="text-blue-200 text-sm mt-1">Portal do Cliente · Serviços, OS, Contratos &amp; Notas Fiscais</p>
         </div>
 
         <div class="p-6 sm:p-8">
-            <!-- Mensagem de Erro -->
             <?php if (!empty($error)): ?>
-                <div class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative mb-4" role="alert">
-                    <span class="block sm:inline"><?= htmlspecialchars($error) ?></span>
+                <div class="bg-red-50 border border-red-300 text-red-800 px-4 py-3 rounded-lg text-sm mb-5" role="alert">
+                    <?= htmlspecialchars((string)$error, ENT_QUOTES, 'UTF-8') ?>
                 </div>
             <?php endif; ?>
 
-            <!-- Tabs: Login / Cadastro -->
+            <!-- Tabs -->
             <div class="flex border-b border-gray-200 mb-6">
-                <button id="tab-login" class="flex-1 pb-3 text-center text-corpBlue-600 border-b-2 border-corpBlue-600 font-medium transition-colors" onclick="switchTab('login')">Entrar</button>
-                <button id="tab-register" class="flex-1 pb-3 text-center text-gray-500 hover:text-corpBlue-600 font-medium transition-colors" onclick="switchTab('register')">Cadastrar</button>
+                <button type="button" id="tab-login"
+                    class="flex-1 pb-3 text-center font-semibold transition-colors <?= $activeTab === 'login' ? 'text-corpBlue-600 border-b-2 border-corpBlue-600' : 'text-gray-500 hover:text-corpBlue-600' ?>"
+                    onclick="switchTab('login')">Entrar</button>
+                <button type="button" id="tab-register"
+                    class="flex-1 pb-3 text-center font-semibold transition-colors <?= $activeTab === 'register' ? 'text-corpBlue-600 border-b-2 border-corpBlue-600' : 'text-gray-500 hover:text-corpBlue-600' ?>"
+                    onclick="switchTab('register')">Criar Conta</button>
             </div>
 
             <!-- Login Form -->
-            <form id="form-login" action="<?= BASE_URL ?>/auth/login" method="POST" class="form-section">
-                <input type="hidden" name="csrf_token" value="<?= $csrf_token ?? '' ?>">
-                
+            <form id="form-login" action="<?= BASE_URL ?>/auth/login" method="POST" class="<?= $activeTab === 'login' ? '' : 'hidden' ?>">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars((string)($csrf_token ?? ''), ENT_QUOTES, 'UTF-8') ?>">
+
                 <div class="mb-4">
-                    <label for="login_cpf_cnpj" class="block text-sm font-medium text-gray-700 mb-1">CPF ou CNPJ</label>
+                    <label for="login_cpf_cnpj" class="block text-sm font-medium text-gray-700 mb-1">CPF, CNPJ ou E-mail (Funcionário)</label>
                     <input type="text" id="login_cpf_cnpj" name="cpf_cnpj" required
-                        class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-corpBlue-500 focus:border-corpBlue-500 outline-none transition-shadow"
-                        placeholder="Digite seu CPF ou CNPJ" oninput="maskCpfCnpj(this)">
+                        class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-corpBlue-500 outline-none"
+                        placeholder="Digite seu CPF, CNPJ ou e-mail" oninput="maskCpfCnpjSmart(this)">
                 </div>
-                
-                <div class="mb-6">
+
+                <div class="mb-4">
                     <label for="login_senha" class="block text-sm font-medium text-gray-700 mb-1">Senha</label>
                     <input type="password" id="login_senha" name="senha" required
-                        class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-corpBlue-500 focus:border-corpBlue-500 outline-none transition-shadow"
+                        class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-corpBlue-500 outline-none"
                         placeholder="Sua senha">
+                    <p class="text-xs text-gray-500 mt-1.5">
+                        Primeiro acesso cadastrado pela DevSolutio? Use seu <strong>CPF ou CNPJ (apenas números)</strong> como senha inicial.
+                    </p>
                 </div>
 
-                <button type="submit" class="w-full bg-corpBlue-600 text-white font-semibold py-2 px-4 rounded-lg hover:bg-corpBlue-700 focus:ring-4 focus:ring-corpBlue-100 transition-all">
-                    Acessar o Sistema
+                <button type="submit" class="w-full bg-corpBlue-600 text-white font-semibold py-2.5 px-4 rounded-lg hover:bg-corpBlue-700 transition-all shadow">
+                    Acessar o Portal
                 </button>
+
+                <div class="mt-5 text-center text-xs text-gray-500">
+                    Ainda não tem cadastro?
+                    <button type="button" onclick="switchTab('register')" class="text-corpBlue-600 font-semibold hover:underline">Criar Conta Completa</button>
+                </div>
             </form>
 
-            <!-- Register Form -->
-            <form id="form-register" action="<?= BASE_URL ?>/auth/register" method="POST" class="form-section hidden">
-                <input type="hidden" name="csrf_token" value="<?= $csrf_token ?? '' ?>">
+            <!-- Register Form (Completo para Nota Fiscal NFS-e / NF-e) -->
+            <form id="form-register" action="<?= BASE_URL ?>/auth/register" method="POST" class="space-y-5 <?= $activeTab === 'register' ? '' : 'hidden' ?>">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars((string)($csrf_token ?? ''), ENT_QUOTES, 'UTF-8') ?>">
 
-                <div class="mb-4">
-                    <label for="reg_cpf_cnpj" class="block text-sm font-medium text-gray-700 mb-1">CPF ou CNPJ *</label>
-                    <input type="text" id="reg_cpf_cnpj" name="reg_cpf_cnpj" required
-                        class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-corpBlue-500 focus:border-corpBlue-500 outline-none transition-shadow"
-                        placeholder="Apenas números" oninput="maskCpfCnpj(this)">
+                <div class="p-3 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-900">
+                    Preencha seus dados completos para emissão de <strong>Nota Fiscal (NFS-e / NF-e)</strong> e acesso ao Portal do Cliente DevSolutio.
                 </div>
 
-                <div class="mb-4">
-                    <label for="reg_nome" class="block text-sm font-medium text-gray-700 mb-1">Nome Completo / Razão Social *</label>
-                    <input type="text" id="reg_nome" name="reg_nome" required
-                        class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-corpBlue-500 focus:border-corpBlue-500 outline-none transition-shadow"
-                        placeholder="Como deseja ser chamado">
+                <!-- Tipo de Pessoa -->
+                <div class="flex items-center gap-6">
+                    <label class="inline-flex items-center gap-2 cursor-pointer text-sm font-semibold text-gray-700">
+                        <input type="radio" name="reg_tipo_pessoa" value="PF" <?= $oldTipo === 'PF' ? 'checked' : '' ?> onchange="toggleTipoPessoa('PF')">
+                        Pessoa Física (CPF)
+                    </label>
+                    <label class="inline-flex items-center gap-2 cursor-pointer text-sm font-semibold text-gray-700">
+                        <input type="radio" name="reg_tipo_pessoa" value="PJ" <?= $oldTipo === 'PJ' ? 'checked' : '' ?> onchange="toggleTipoPessoa('PJ')">
+                        Pessoa Jurídica (CNPJ)
+                    </label>
                 </div>
 
-                <div class="mb-4">
-                    <label for="reg_email" class="block text-sm font-medium text-gray-700 mb-1">E-mail *</label>
-                    <input type="email" id="reg_email" name="reg_email" required
-                        class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-corpBlue-500 focus:border-corpBlue-500 outline-none transition-shadow"
-                        placeholder="seu@email.com">
+                <!-- Dados Principais e Fiscais -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                        <label id="lbl-doc" class="block text-xs font-semibold text-gray-700 mb-1"><?= $oldTipo === 'PJ' ? 'CNPJ *' : 'CPF *' ?></label>
+                        <input type="text" id="reg_cpf_cnpj" name="reg_cpf_cnpj" required value="<?= htmlspecialchars((string)($old['cpf_cnpj'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
+                            class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-corpBlue-500 outline-none"
+                            placeholder="000.000.000-00" oninput="maskCpfCnpjOnly(this)">
+                    </div>
+
+                    <div>
+                        <label id="lbl-nome" class="block text-xs font-semibold text-gray-700 mb-1"><?= $oldTipo === 'PJ' ? 'Razão Social *' : 'Nome Completo *' ?></label>
+                        <input type="text" name="reg_nome" required value="<?= htmlspecialchars((string)($old['nome'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
+                            class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-corpBlue-500 outline-none">
+                    </div>
+
+                    <div class="pj-only <?= $oldTipo === 'PJ' ? '' : 'hidden' ?>">
+                        <label class="block text-xs font-semibold text-gray-700 mb-1">Nome Fantasia</label>
+                        <input type="text" name="reg_nome_fantasia" value="<?= htmlspecialchars((string)($old['nome_fantasia'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
+                            class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-corpBlue-500 outline-none">
+                    </div>
+
+                    <div class="pj-only <?= $oldTipo === 'PJ' ? '' : 'hidden' ?>">
+                        <label class="block text-xs font-semibold text-gray-700 mb-1">Nome do Responsável</label>
+                        <input type="text" name="reg_responsavel_nome" value="<?= htmlspecialchars((string)($old['responsavel_nome'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
+                            class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-corpBlue-500 outline-none">
+                    </div>
+
+                    <div class="pj-only <?= $oldTipo === 'PJ' ? '' : 'hidden' ?>">
+                        <div class="flex items-center justify-between mb-1">
+                            <label class="text-xs font-semibold text-gray-700">Inscrição Estadual (IE)</label>
+                            <label class="inline-flex items-center gap-1 text-xs text-gray-600 cursor-pointer">
+                                <input type="checkbox" name="reg_ie_isento" value="1" <?= !empty($old['ie_isento']) ? 'checked' : '' ?> onchange="document.getElementById('reg_ie').disabled = this.checked;"> Isento
+                            </label>
+                        </div>
+                        <input type="text" id="reg_ie" name="reg_ie" value="<?= htmlspecialchars((string)($old['inscricao_estadual'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
+                            class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm">
+                    </div>
+
+                    <div class="pj-only <?= $oldTipo === 'PJ' ? '' : 'hidden' ?>">
+                        <div class="flex items-center justify-between mb-1">
+                            <label class="text-xs font-semibold text-gray-700">Inscrição Municipal (IM)</label>
+                            <label class="inline-flex items-center gap-1 text-xs text-gray-600 cursor-pointer">
+                                <input type="checkbox" name="reg_im_isento" value="1" <?= !empty($old['im_isento']) ? 'checked' : '' ?> onchange="document.getElementById('reg_im').disabled = this.checked;"> Isento
+                            </label>
+                        </div>
+                        <input type="text" id="reg_im" name="reg_im" value="<?= htmlspecialchars((string)($old['inscricao_municipal'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
+                            class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm">
+                    </div>
+
+                    <div class="pj-only md:col-span-2 <?= $oldTipo === 'PJ' ? '' : 'hidden' ?>">
+                        <label class="block text-xs font-semibold text-gray-700 mb-1">Regime Tributário (PJ)</label>
+                        <select name="reg_regime_tributario" class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white">
+                            <?php $reg = (string)($old['regime_tributario'] ?? ''); ?>
+                            <option value="">Selecione...</option>
+                            <option value="MEI" <?= $reg === 'MEI' ? 'selected' : '' ?>>MEI — Microempreendedor Individual</option>
+                            <option value="Simples Nacional" <?= $reg === 'Simples Nacional' ? 'selected' : '' ?>>Simples Nacional</option>
+                            <option value="Lucro Presumido" <?= $reg === 'Lucro Presumido' ? 'selected' : '' ?>>Lucro Presumido</option>
+                            <option value="Lucro Real" <?= $reg === 'Lucro Real' ? 'selected' : '' ?>>Lucro Real</option>
+                            <option value="Isento / Imune" <?= $reg === 'Isento / Imune' ? 'selected' : '' ?>>Isento / Imune / Órgão Público</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-semibold text-gray-700 mb-1">E-mail Principal *</label>
+                        <input type="email" name="reg_email" required value="<?= htmlspecialchars((string)($old['email'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
+                            class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm" placeholder="contato@empresa.com.br">
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-semibold text-gray-700 mb-1">E-mail Financeiro (NF / Cobranças)</label>
+                        <input type="email" name="reg_email_financeiro" value="<?= htmlspecialchars((string)($old['email_financeiro'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
+                            class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm" placeholder="financeiro@empresa.com.br">
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-semibold text-gray-700 mb-1">Telefone / WhatsApp *</label>
+                        <input type="tel" name="reg_telefone" required value="<?= htmlspecialchars((string)($old['telefone'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
+                            class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm" placeholder="(31) 99999-9999" oninput="maskPhone(this)">
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-semibold text-gray-700 mb-1">Senha de Acesso *</label>
+                        <input type="password" name="reg_senha" required minlength="6"
+                            class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm" placeholder="Mínimo 6 caracteres">
+                    </div>
                 </div>
 
-                <div class="mb-4">
-                    <label for="reg_telefone" class="block text-sm font-medium text-gray-700 mb-1">Telefone / WhatsApp</label>
-                    <input type="tel" id="reg_telefone" name="reg_telefone"
-                        class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-corpBlue-500 focus:border-corpBlue-500 outline-none transition-shadow"
-                        placeholder="(00) 00000-0000" oninput="maskPhone(this)">
+                <!-- Endereço Completo (ViaCEP) -->
+                <div class="border-t border-gray-200 pt-4">
+                    <h3 class="text-xs font-bold uppercase text-gray-600 mb-3">Endereço Fiscal (Obrigatório para NF)</h3>
+                    <div class="grid grid-cols-1 md:grid-cols-6 gap-3">
+                        <div class="md:col-span-2">
+                            <label class="block text-xs font-semibold text-gray-700 mb-1">CEP *</label>
+                            <input type="text" id="reg_cep" name="reg_cep" required value="<?= htmlspecialchars((string)($old['cep'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
+                                class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm" placeholder="00000-000" onblur="buscarCepReg(this.value)">
+                            <span id="reg-cep-status" class="text-[11px] text-gray-500"></span>
+                        </div>
+                        <div class="md:col-span-3">
+                            <label class="block text-xs font-semibold text-gray-700 mb-1">Logradouro *</label>
+                            <input type="text" id="reg_logradouro" name="reg_logradouro" required value="<?= htmlspecialchars((string)($old['logradouro'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
+                                class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm">
+                        </div>
+                        <div class="md:col-span-1">
+                            <label class="block text-xs font-semibold text-gray-700 mb-1">Número *</label>
+                            <input type="text" id="reg_numero" name="reg_numero" required value="<?= htmlspecialchars((string)($old['numero'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
+                                class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm">
+                        </div>
+                        <div class="md:col-span-2">
+                            <label class="block text-xs font-semibold text-gray-700 mb-1">Complemento</label>
+                            <input type="text" name="reg_complemento" value="<?= htmlspecialchars((string)($old['complemento'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
+                                class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm">
+                        </div>
+                        <div class="md:col-span-2">
+                            <label class="block text-xs font-semibold text-gray-700 mb-1">Bairro *</label>
+                            <input type="text" id="reg_bairro" name="reg_bairro" required value="<?= htmlspecialchars((string)($old['bairro'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
+                                class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm">
+                        </div>
+                        <div class="md:col-span-1">
+                            <label class="block text-xs font-semibold text-gray-700 mb-1">Cidade *</label>
+                            <input type="text" id="reg_cidade" name="reg_cidade" required value="<?= htmlspecialchars((string)($old['cidade'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
+                                class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm">
+                        </div>
+                        <div class="md:col-span-1">
+                            <label class="block text-xs font-semibold text-gray-700 mb-1">UF *</label>
+                            <input type="text" id="reg_estado" name="reg_estado" required maxlength="2" value="<?= htmlspecialchars((string)($old['estado'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
+                                class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm uppercase">
+                        </div>
+                    </div>
                 </div>
 
-                <div class="mb-6">
-                    <label for="reg_senha" class="block text-sm font-medium text-gray-700 mb-1">Senha *</label>
-                    <input type="password" id="reg_senha" name="reg_senha" required minlength="8"
-                        class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-corpBlue-500 focus:border-corpBlue-500 outline-none transition-shadow"
-                        placeholder="Mínimo 8 caracteres">
-                </div>
-
-                <button type="submit" class="w-full bg-gray-800 text-white font-semibold py-2 px-4 rounded-lg hover:bg-gray-900 focus:ring-4 focus:ring-gray-200 transition-all">
-                    Criar Minha Conta
+                <button type="submit" class="w-full bg-corpBlue-700 text-white font-semibold py-2.5 px-4 rounded-lg hover:bg-corpBlue-900 transition-all shadow">
+                    Concluir Cadastro e Acessar Portal
                 </button>
             </form>
+        </div>
+
+        <div class="bg-slate-50 border-t border-gray-200 px-6 py-3 text-center text-[11px] text-gray-500">
+            DevSolutio · Nova Lima - MG · +55 (31) 98249-4565 · suporte@devsolutio.com.br
         </div>
     </div>
 
     <script>
         function switchTab(tab) {
+            const card = document.getElementById('auth-card');
             const loginForm = document.getElementById('form-login');
             const registerForm = document.getElementById('form-register');
             const loginTab = document.getElementById('tab-login');
             const registerTab = document.getElementById('tab-register');
 
             if (tab === 'login') {
+                card.classList.remove('max-w-3xl');
+                card.classList.add('max-w-md');
                 loginForm.classList.remove('hidden');
                 registerForm.classList.add('hidden');
-                
-                loginTab.classList.add('text-corpBlue-600', 'border-b-2', 'border-corpBlue-600');
-                loginTab.classList.remove('text-gray-500');
-                
-                registerTab.classList.remove('text-corpBlue-600', 'border-b-2', 'border-corpBlue-600');
-                registerTab.classList.add('text-gray-500');
+                loginTab.className = 'flex-1 pb-3 text-center font-semibold transition-colors text-corpBlue-600 border-b-2 border-corpBlue-600';
+                registerTab.className = 'flex-1 pb-3 text-center font-semibold transition-colors text-gray-500 hover:text-corpBlue-600';
             } else {
+                card.classList.remove('max-w-md');
+                card.classList.add('max-w-3xl');
                 registerForm.classList.remove('hidden');
                 loginForm.classList.add('hidden');
-                
-                registerTab.classList.add('text-corpBlue-600', 'border-b-2', 'border-corpBlue-600');
-                registerTab.classList.remove('text-gray-500');
-                
-                loginTab.classList.remove('text-corpBlue-600', 'border-b-2', 'border-corpBlue-600');
-                loginTab.classList.add('text-gray-500');
+                registerTab.className = 'flex-1 pb-3 text-center font-semibold transition-colors text-corpBlue-600 border-b-2 border-corpBlue-600';
+                loginTab.className = 'flex-1 pb-3 text-center font-semibold transition-colors text-gray-500 hover:text-corpBlue-600';
             }
         }
 
-        function maskCpfCnpj(input) {
-            let v = input.value.replace(/\D/g, "");
-            if (v.length <= 11) {
-                // CPF
-                v = v.replace(/(\d{3})(\d)/, "$1.$2");
-                v = v.replace(/(\d{3})(\d)/, "$1.$2");
-                v = v.replace(/(\d{3})(\d{1,2})$/, "$1-$2");
+        function toggleTipoPessoa(tipo) {
+            const pjFields = document.querySelectorAll('.pj-only');
+            const lblDoc = document.getElementById('lbl-doc');
+            const lblNome = document.getElementById('lbl-nome');
+            const docInput = document.getElementById('reg_cpf_cnpj');
+            if (tipo === 'PJ') {
+                pjFields.forEach(el => el.classList.remove('hidden'));
+                lblDoc.textContent = 'CNPJ *';
+                lblNome.textContent = 'Razão Social *';
+                docInput.placeholder = '00.000.000/0000-00';
             } else {
-                // CNPJ
-                v = v.replace(/^(\d{2})(\d)/, "$1.$2");
-                v = v.replace(/^(\d{2})\.(\d{3})(\d)/, "$1.$2.$3");
-                v = v.replace(/\.(\d{3})(\d)/, ".$1/$2");
-                v = v.replace(/(\d{4})(\d)/, "$1-$2");
+                pjFields.forEach(el => el.classList.add('hidden'));
+                lblDoc.textContent = 'CPF *';
+                lblNome.textContent = 'Nome Completo *';
+                docInput.placeholder = '000.000.000-00';
             }
-            input.value = v.substring(0, 18);
+        }
+
+        function maskCpfCnpjSmart(input) {
+            // Se contiver letra ou @, trata como e-mail (subconta de funcionário) sem aplicar máscara
+            if (/[a-zA-Z@]/.test(input.value)) return;
+            maskCpfCnpjOnly(input);
+        }
+
+        function maskCpfCnpjOnly(input) {
+            let v = input.value.replace(/\D/g, '').slice(0, 14);
+            if (v.length <= 11) {
+                v = v.replace(/(\d{3})(\d)/, '$1.$2');
+                v = v.replace(/(\d{3})(\d)/, '$1.$2');
+                v = v.replace(/(\d{3})(\d{1,2})$/, '$1-$2');
+            } else {
+                v = v.replace(/^(\d{2})(\d)/, '$1.$2');
+                v = v.replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3');
+                v = v.replace(/\.(\d{3})(\d)/, '.$1/$2');
+                v = v.replace(/(\d{4})(\d)/, '$1-$2');
+            }
+            input.value = v;
         }
 
         function maskPhone(input) {
-            let v = input.value.replace(/\D/g, "");
-            v = v.replace(/^(\d{2})(\d)/g, "($1) $2");
-            v = v.replace(/(\d)(\d{4})$/, "$1-$2");
-            input.value = v.substring(0, 15);
+            let v = input.value.replace(/\D/g, '').slice(0, 11);
+            v = v.replace(/^(\d{2})(\d)/g, '($1) $2');
+            v = v.replace(/(\d)(\d{4})$/, '$1-$2');
+            input.value = v;
+        }
+
+        async function buscarCepReg(cep) {
+            const digits = (cep || '').replace(/\D/g, '');
+            const statusEl = document.getElementById('reg-cep-status');
+            if (digits.length !== 8) return;
+            statusEl.textContent = 'Buscando endereço...';
+            try {
+                const resp = await fetch('https://viacep.com.br/ws/' + digits + '/json/');
+                const data = await resp.json();
+                if (!data.erro) {
+                    document.getElementById('reg_logradouro').value = data.logradouro || '';
+                    document.getElementById('reg_bairro').value = data.bairro || '';
+                    document.getElementById('reg_cidade').value = data.localidade || '';
+                    document.getElementById('reg_estado').value = data.uf || '';
+                    statusEl.textContent = 'Endereço preenchido!';
+                    document.getElementById('reg_numero').focus();
+                } else {
+                    statusEl.textContent = 'CEP não encontrado.';
+                }
+            } catch (e) {
+                statusEl.textContent = '';
+            }
         }
     </script>
 </body>

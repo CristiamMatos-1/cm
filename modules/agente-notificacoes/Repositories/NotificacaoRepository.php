@@ -144,4 +144,49 @@ class NotificacaoRepository
         $stmt->execute();
         return $stmt->fetchAll();
     }
+
+    /** 5. Template configurável pelo administrador (mensagens_automaticas_config) */
+    public function getMessageTemplate(string $chave): ?array
+    {
+        $stmt = $this->db->prepare("SELECT * FROM mensagens_automaticas_config WHERE chave = :chave LIMIT 1");
+        $stmt->bindValue(':chave', $chave);
+        $stmt->execute();
+        $row = $stmt->fetch();
+        return $row ?: null;
+    }
+
+    /** 6. Orçamentos comerciais (tabela budgets) com status Pendente / Em Aberto */
+    public function findPendingBudgets(): array
+    {
+        return $this->db->query("
+            SELECT b.id, b.titulo, b.valor_total, b.token_autorizacao, b.data_validade, b.cliente_id,
+                   u.nome AS cliente_nome, u.email AS cliente_email, u.telefone AS cliente_telefone
+            FROM budgets b
+            JOIN users u ON u.id = b.cliente_id
+            WHERE b.status = 'pendente'
+              AND (b.data_validade IS NULL OR b.data_validade >= CURDATE())
+              AND u.ativo = 1
+              AND u.deleted_at IS NULL
+            ORDER BY b.created_at ASC
+        ")->fetchAll();
+    }
+
+    /** 7. Contratos ativos com cobrança recorrente mensal habilitada */
+    public function findActiveAutoBillingContracts(): array
+    {
+        return $this->db->query("
+            SELECT c.*,
+                   u.nome AS cliente_nome,
+                   COALESCE(NULLIF(u.email_financeiro, ''), u.email) AS cliente_email,
+                   u.telefone AS cliente_telefone
+            FROM contracts c
+            JOIN users u ON u.id = c.cliente_id
+            WHERE c.status = 'ativo'
+              AND c.auto_cobrar = 1
+              AND c.data_validade >= CURDATE()
+              AND u.ativo = 1
+              AND u.deleted_at IS NULL
+            ORDER BY c.id ASC
+        ")->fetchAll();
+    }
 }

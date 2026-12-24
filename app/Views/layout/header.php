@@ -60,3 +60,14 @@ $pageTitle = $title ?? 'Dashboard';
 
         <main class="flex-1 overflow-x-hidden overflow-y-auto bg-gray-100 p-4 md:p-6">
         <script>window.__FLASH__ = <?= json_encode($flashMessages, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?>;</script>
+        <?php if (!empty($_SESSION['forcar_troca_senha']) && ($_SESSION['user_type'] ?? '') === 'cliente'): ?>
+            <div class="mb-4 p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs shadow-sm">
+                <div class="flex items-center gap-2">
+                    <i class="fas fa-shield-alt text-amber-600 text-base"></i>
+                    <span><strong>Primeiro acesso / Senha padrão detectada:</strong> por segurança, recomendamos alterar sua senha inicial agora mesmo.</span>
+                </div>
+                <a href="<?= BASE_URL ?>/client/perfil#trocar-senha" class="shrink-0 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold">
+                    <i class="fas fa-key mr-1"></i> Alterar Minha Senha
+                </a>
+            </div>
+        <?php endif; ?>

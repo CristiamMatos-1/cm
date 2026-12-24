@@ -31,8 +31,14 @@ $canClientAuthorize = !$isAdmin && in_array($projeto['status'], ['proposta', 'aj
         </div>
 
         <div class="flex flex-wrap gap-2">
+            <a href="<?= BASE_URL ?>/m/marketing/imprimir/<?= (int)$projeto['id'] ?>" target="_blank" class="bg-corpBlue-700 text-white px-3.5 py-2 rounded-lg text-xs font-semibold hover:bg-corpBlue-800">
+                <i class="fas fa-print mr-1"></i> Imprimir (A4)
+            </a>
+            <a href="<?= BASE_URL ?>/m/marketing/pdf/<?= (int)$projeto['id'] ?>" class="bg-red-600 text-white px-3.5 py-2 rounded-lg text-xs font-semibold hover:bg-red-700">
+                <i class="fas fa-file-pdf mr-1"></i> Baixar em PDF
+            </a>
             <a href="<?= Security::esc($approvalLink) ?>" target="_blank" class="bg-gray-800 text-white px-3.5 py-2 rounded-lg text-xs font-semibold hover:bg-gray-900">
-                <i class="fas fa-file-alt mr-1"></i> Proposta Completa / Imprimir
+                <i class="fas fa-external-link-alt mr-1"></i> Link Público
             </a>
             <?php if ($isAdmin): ?>
                 <a href="<?= BASE_URL ?>/m/marketing/editar/<?= (int)$projeto['id'] ?>" class="bg-blue-600 text-white px-3.5 py-2 rounded-lg text-xs font-semibold hover:bg-blue-700">
