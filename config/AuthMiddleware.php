@@ -19,6 +19,7 @@ final class AuthMiddleware
 
     private static ?array $cachedPerms = null;
     private static ?int $cachedUserId = null;
+    private static ?int $syncedRoleUserId = null;
 
     public static function check(): bool
     {
@@ -32,7 +33,34 @@ final class AuthMiddleware
 
     public static function role(): string
     {
-        return self::check() ? (string)$_SESSION['user_type'] : '';
+        if (!self::check()) {
+            return '';
+        }
+
+        $uid = (int)$_SESSION['user_id'];
+        $sessionRole = (string)$_SESSION['user_type'];
+
+        // Mantém superadmin/admin sempre sincronizado com o banco (1x por requisição)
+        if (
+            in_array($sessionRole, [self::ROLE_ADMIN, self::ROLE_SUPERADMIN], true)
+            && self::$syncedRoleUserId !== $uid
+        ) {
+            self::$syncedRoleUserId = $uid;
+            try {
+                $stmt = Database::connection()->prepare('SELECT perfil FROM users WHERE id = :id LIMIT 1');
+                $stmt->bindValue(':id', $uid, PDO::PARAM_INT);
+                $stmt->execute();
+                $dbRole = $stmt->fetchColumn();
+                if (is_string($dbRole) && $dbRole !== '' && $dbRole !== $sessionRole) {
+                    $_SESSION['user_type'] = $dbRole;
+                    return $dbRole;
+                }
+            } catch (\Throwable $e) {
+                // fallback silencioso para a sessão atual
+            }
+        }
+
+        return $sessionRole;
     }
 
     /**

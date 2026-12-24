@@ -1,7 +1,6 @@
 <?php
 use app\Helpers\Security;
 
-require_once APP_PATH . '/Views/layout/header.php';
 $prefill = $prefill ?? [];
 ?>
 
@@ -76,5 +75,3 @@ $prefill = $prefill ?? [];
         </div>
     </form>
 </div>
-
-<?php require_once APP_PATH . '/Views/layout/footer.php'; ?>

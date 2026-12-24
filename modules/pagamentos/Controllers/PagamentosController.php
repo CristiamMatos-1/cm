@@ -3,10 +3,10 @@ declare(strict_types=1);
 
 namespace Modules\Pagamentos\Controllers;
 
-use app\Controllers\Controller;
 use app\Helpers\Security;
 use Config\AuthMiddleware;
 use Config\Env;
+use Config\ModuleController;
 use Modules\Pagamentos\Repositories\MercadoPagoConfigRepository;
 use Modules\Pagamentos\Repositories\PagamentoRepository;
 use Modules\Pagamentos\Services\CryptoService;
@@ -21,7 +21,7 @@ use Throwable;
  * - Rotas de configuração, credenciais, teste de API e auditoria: EXCLUSIVAS para role === 'superadmin'.
  * - Rotas operacionais de cobrança: admin/superadmin/financeiro; clientes visualizam e pagam apenas suas cobranças.
  */
-final class PagamentosController extends Controller
+final class PagamentosController extends ModuleController
 {
     private PagamentoRepository $repo;
     private MercadoPagoConfigRepository $configRepo;
@@ -30,6 +30,7 @@ final class PagamentosController extends Controller
 
     public function __construct()
     {
+        $this->moduleDir = dirname(__DIR__);
         $this->repo = new PagamentoRepository();
         $this->configRepo = new MercadoPagoConfigRepository();
         $this->mp = new MercadoPagoService($this->configRepo);
@@ -54,7 +55,7 @@ final class PagamentosController extends Controller
 
         $publicConfig = $this->configRepo->getPublicCheckoutConfig();
 
-        $this->renderModule('pagamentos', 'index', [
+        $this->renderModuleView('index', [
             'title'        => 'Pagamentos — Mercado Pago',
             'cobrancas'    => $cobrancas,
             'isCliente'    => $isCliente,
@@ -64,7 +65,6 @@ final class PagamentosController extends Controller
             'mpAmbiente'   => $publicConfig['ambiente'],
             'publicConfig' => $publicConfig,
             'webhooks'     => AuthMiddleware::isAdmin() ? $this->repo->listRecentWebhooks(15) : [],
-            'csrf_token'   => Security::generateCsrfToken(),
         ]);
     }
 
@@ -72,17 +72,16 @@ final class PagamentosController extends Controller
     {
         AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN, AuthMiddleware::ROLE_TECNICO], 'acesso_financeiro');
 
-        $this->renderModule('pagamentos', 'nova', [
-            'title'       => 'Nova Cobrança — Mercado Pago',
-            'clientes'    => $this->repo->listClientes(),
-            'prefill'     => [
+        $this->renderModuleView('nova', [
+            'title'    => 'Nova Cobrança — Mercado Pago',
+            'clientes' => $this->repo->listClientes(),
+            'prefill'  => [
                 'cliente_id'  => (int)($_GET['cliente_id'] ?? 0),
                 'origem_tipo' => (string)($_GET['origem_tipo'] ?? 'avulso'),
                 'origem_id'   => (int)($_GET['origem_id'] ?? 0),
                 'valor'       => (string)($_GET['valor'] ?? ''),
                 'descricao'   => (string)($_GET['descricao'] ?? ''),
             ],
-            'csrf_token'  => Security::generateCsrfToken(),
         ]);
     }
 
@@ -152,7 +151,7 @@ final class PagamentosController extends Controller
             $preferenceId = $this->service->criarPreferenceCheckout((int)$cobranca['id'], $returnUrl);
         }
 
-        $this->renderModule('pagamentos', 'pagar', [
+        $this->renderModuleView('pagar', [
             'title'        => 'Pagamento #' . (int)$cobranca['id'] . ' — Mercado Pago',
             'cobranca'     => $cobranca,
             'publicConfig' => $publicConfig,
@@ -160,7 +159,6 @@ final class PagamentosController extends Controller
             'isAdmin'      => AuthMiddleware::isAdmin(),
             'isSuperAdmin' => AuthMiddleware::isSuperAdmin(),
             'isStaff'      => AuthMiddleware::isStaff(),
-            'csrf_token'   => Security::generateCsrfToken(),
         ]);
     }
 
@@ -175,7 +173,7 @@ final class PagamentosController extends Controller
         );
 
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
-            $this->jsonResponse(['success' => false, 'message' => 'Método não permitido.'], 405);
+            $this->json(['success' => false, 'message' => 'Método não permitido.'], 405);
         }
 
         $raw = file_get_contents('php://input') ?: '';
@@ -185,26 +183,26 @@ final class PagamentosController extends Controller
         }
 
         $csrfToken = (string)($_SERVER['HTTP_X_CSRF_TOKEN'] ?? ($json['csrf_token'] ?? ''));
-        if (!Security::verifyCsrfToken($csrfToken)) {
-            $this->jsonResponse(['success' => false, 'message' => 'Token CSRF inválido ou expirado. Recarregue a página.'], 403);
+        if (!Security::validateCsrfToken($csrfToken)) {
+            $this->json(['success' => false, 'message' => 'Token CSRF inválido ou expirado. Recarregue a página.'], 403);
         }
 
         $cobranca = $this->repo->findById((int)$id);
         if (!$cobranca) {
-            $this->jsonResponse(['success' => false, 'message' => 'Cobrança não encontrada.'], 404);
+            $this->json(['success' => false, 'message' => 'Cobrança não encontrada.'], 404);
         }
 
         AuthMiddleware::assertClientOwnership((int)$cobranca['cliente_id']);
 
         try {
             $result = $this->service->processarCheckoutTransparente((int)$cobranca['id'], $json);
-            $this->jsonResponse([
+            $this->json([
                 'success' => true,
                 'data'    => $result,
             ]);
         } catch (Throwable $e) {
             error_log('[MercadoPago][Processar] Cobrança #' . (int)$id . ': ' . $e->getMessage());
-            $this->jsonResponse([
+            $this->json([
                 'success' => false,
                 'message' => $e->getMessage(),
             ], 422);
@@ -223,12 +221,12 @@ final class PagamentosController extends Controller
 
         $cobranca = $this->repo->findById((int)$id);
         if (!$cobranca) {
-            $this->jsonResponse(['success' => false, 'message' => 'Cobrança não encontrada.'], 404);
+            $this->json(['success' => false, 'message' => 'Cobrança não encontrada.'], 404);
         }
 
         AuthMiddleware::assertClientOwnership((int)$cobranca['cliente_id']);
 
-        $this->jsonResponse([
+        $this->json([
             'success'          => true,
             'status'           => $cobranca['status'],
             'mp_status'        => $cobranca['mp_status'],
@@ -276,13 +274,12 @@ final class PagamentosController extends Controller
 
         $crypto = new CryptoService();
 
-        $this->renderModule('pagamentos', 'configuracoes', [
+        $this->renderModuleView('configuracoes', [
             'title'          => 'Configurações Mercado Pago (Superadmin)',
             'config'         => $this->configRepo->getSafeConfig(),
             'auditLogs'      => $this->configRepo->listAuditLogs(30),
             'webhookUrl'     => $this->mp->webhookUrl(),
             'hasExplicitKey' => $crypto->hasExplicitKey(),
-            'csrf_token'     => Security::generateCsrfToken(),
         ]);
     }
 
@@ -348,12 +345,12 @@ final class PagamentosController extends Controller
         AuthMiddleware::requireSuperAdmin();
 
         if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
-            $this->jsonResponse(['success' => false, 'message' => 'Método não permitido.'], 405);
+            $this->json(['success' => false, 'message' => 'Método não permitido.'], 405);
         }
 
         $csrfToken = (string)($_SERVER['HTTP_X_CSRF_TOKEN'] ?? ($_POST['csrf_token'] ?? ''));
-        if (!Security::verifyCsrfToken($csrfToken)) {
-            $this->jsonResponse(['success' => false, 'message' => 'Token CSRF inválido ou expirado.'], 403);
+        if (!Security::validateCsrfToken($csrfToken)) {
+            $this->json(['success' => false, 'message' => 'Token CSRF inválido ou expirado.'], 403);
         }
 
         $safeConfig = $this->configRepo->getSafeConfig();
@@ -368,7 +365,7 @@ final class PagamentosController extends Controller
                 AuthMiddleware::clientIp(),
                 AuthMiddleware::userAgent()
             );
-            $this->jsonResponse([
+            $this->json([
                 'success' => true,
                 'data'    => $res,
             ]);
@@ -381,7 +378,7 @@ final class PagamentosController extends Controller
                 AuthMiddleware::clientIp(),
                 AuthMiddleware::userAgent()
             );
-            $this->jsonResponse([
+            $this->json([
                 'success' => false,
                 'message' => $e->getMessage(),
             ], 422);

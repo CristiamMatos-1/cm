@@ -1,7 +1,6 @@
 <?php
 use app\Helpers\Security;
 
-require_once APP_PATH . '/Views/layout/header.php';
 $config = $config ?? [];
 $auditLogs = $auditLogs ?? [];
 $ambiente = $config['ambiente'] ?? 'sandbox';
@@ -264,5 +263,3 @@ $ambiente = $config['ambiente'] ?? 'sandbox';
     }
 })();
 </script>
-
-<?php require_once APP_PATH . '/Views/layout/footer.php'; ?>

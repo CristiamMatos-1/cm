@@ -1,8 +1,6 @@
 <?php
 use app\Helpers\Security;
 
-require_once APP_PATH . '/Views/layout/header.php';
-
 $publicConfig = $publicConfig ?? [];
 $isPaid = ($cobranca['status'] ?? '') === 'pago';
 $isCancelled = in_array($cobranca['status'] ?? '', ['cancelado', 'estornado'], true);
@@ -462,5 +460,3 @@ $docType = strlen($cpfDigits) > 11 ? 'CNPJ' : 'CPF';
 })();
 </script>
 <?php endif; ?>
-
-<?php require_once APP_PATH . '/Views/layout/footer.php'; ?>

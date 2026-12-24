@@ -1,8 +1,6 @@
 <?php
 use app\Helpers\Security;
 
-require_once APP_PATH . '/Views/layout/header.php';
-
 $statusColors = [
     'pendente'   => 'bg-amber-100 text-amber-800',
     'em_analise' => 'bg-blue-100 text-blue-800',
@@ -164,5 +162,3 @@ $publicConfig = $publicConfig ?? [];
     </div>
 </div>
 <?php endif; ?>
-
-<?php require_once APP_PATH . '/Views/layout/footer.php'; ?>
