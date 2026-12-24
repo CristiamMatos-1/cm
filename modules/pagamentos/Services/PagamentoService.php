@@ -30,17 +30,17 @@ final class PagamentoService
     }
 
     /**
-     * Mapeia o status oficial da API do Mercado Pago para o status interno do sistema.
+     * Mapeia o status oficial da API do Mercado Pago (Payments API v1 e Orders API v1) para o status interno.
      */
     public static function mapMercadoPagoStatus(?string $mpStatus): string
     {
         return match (strtolower(trim((string)$mpStatus))) {
-            'approved'                         => 'pago',
-            'in_process', 'authorized'         => 'em_analise',
-            'rejected'                         => 'rejeitado',
-            'cancelled'                        => 'cancelado',
-            'refunded', 'charged_back'         => 'estornado',
-            default                            => 'pendente',
+            'approved', 'processed', 'paid'            => 'pago',
+            'in_process', 'authorized', 'processing'   => 'em_analise',
+            'rejected', 'failed'                       => 'rejeitado',
+            'cancelled', 'canceled', 'expired'         => 'cancelado',
+            'refunded', 'charged_back', 'partially_refunded' => 'estornado',
+            default                                    => 'pendente',
         };
     }
 
@@ -193,7 +193,9 @@ final class PagamentoService
 
         $selectedType = strtolower(trim((string)($payload['selected_payment_method'] ?? ($payload['payment_type'] ?? ''))));
         $formData = is_array($payload['form_data'] ?? null) ? $payload['form_data'] : $payload;
+        $additionalData = is_array($payload['additional_data'] ?? null) ? $payload['additional_data'] : [];
         $paymentMethodId = strtolower(trim((string)($formData['payment_method_id'] ?? '')));
+        $paymentTypeId = strtolower(trim((string)($additionalData['paymentTypeId'] ?? ($formData['payment_type_id'] ?? $selectedType))));
 
         // Determina o fluxo (Pix, Cartão ou Transferência/Boleto) e valida rigorosamente contra os toggles do Superadmin
         $isPix = $paymentMethodId === 'pix' || $selectedType === 'bank_transfer' || $selectedType === 'pix';
@@ -241,6 +243,7 @@ final class PagamentoService
                 $common + [
                     'token'             => (string)($formData['token'] ?? ''),
                     'payment_method_id' => $paymentMethodId,
+                    'payment_type_id'   => $paymentTypeId ?: 'credit_card',
                     'issuer_id'         => $formData['issuer_id'] ?? null,
                     'installments'      => (int)($formData['installments'] ?? 1),
                 ],
@@ -260,6 +263,7 @@ final class PagamentoService
             'already_paid'     => false,
             'id'               => $cobrancaId,
             'mp_payment_id'    => $result['mp_payment_id'],
+            'api_engine'       => $result['api_engine'] ?? 'payments',
             'mp_status'        => $result['mp_status'],
             'mp_status_detail' => $result['mp_status_detail'],
             'status'           => $updated['status'],
@@ -272,7 +276,7 @@ final class PagamentoService
     }
 
     /**
-     * Consulta o status real na API oficial do Mercado Pago e sincroniza o registro local em transação PDO.
+     * Consulta o status real na API oficial do Mercado Pago (Payments ou Orders) e sincroniza o banco em transação PDO.
      */
     public function sincronizarPagamento(int $cobrancaId): array
     {
@@ -284,13 +288,14 @@ final class PagamentoService
             throw new RuntimeException('Esta cobrança ainda não possui um pagamento iniciado no Mercado Pago.');
         }
 
-        $payment = $this->mp->getPayment((int)$cobranca['mp_payment_id']);
+        $payment = $this->mp->getPaymentOrOrder((string)$cobranca['mp_payment_id']);
         return $this->aplicarResultadoPagamento($cobrancaId, $payment);
     }
 
     /**
      * Processa uma notificação Webhook oficial do Mercado Pago (/api/webhooks/mercadopago).
      * Valida obrigatoriamente x-signature via HMAC-SHA256 ANTES de consultar a API ou alterar pedidos.
+     * Suporta eventos de Payments API (payment.created / payment.updated) e Orders API (order.*).
      */
     public function processarWebhook(
         string $rawBody,
@@ -351,23 +356,32 @@ final class PagamentoService
             ];
         }
 
-        // 2. Filtra eventos de pagamento (payment.created, payment.updated / type === 'payment')
-        $isPaymentEvent = strtolower($eventType) === 'payment'
-            || str_starts_with(strtolower($eventAction), 'payment.');
+        // 2. Filtra eventos de pagamento (Payments API: payment.*) e pedidos (Orders API: order.*)
+        $eventTypeLower = strtolower($eventType);
+        $eventActionLower = strtolower($eventAction);
+        $isOrderEvent = $eventTypeLower === 'order'
+            || str_starts_with($eventActionLower, 'order.')
+            || str_starts_with(strtoupper($dataId), 'ORD');
+        $isPaymentEvent = !$isOrderEvent && (
+            $eventTypeLower === 'payment'
+            || str_starts_with($eventActionLower, 'payment.')
+        );
 
-        if (!$isPaymentEvent || $dataId === '' || !ctype_digit($dataId)) {
-            $this->repo->updateWebhookLog($logId, true, 'Evento ignorado (não é pagamento numérico): ' . $eventType . '/' . $eventAction);
+        if ((!$isOrderEvent && !$isPaymentEvent) || $dataId === '' || ($isPaymentEvent && !ctype_digit($dataId))) {
+            $this->repo->updateWebhookLog($logId, true, 'Evento ignorado: ' . $eventType . '/' . $eventAction);
             return [
                 'http_status' => 200,
                 'ok'          => true,
-                'message'     => 'Notificação recebida e ignorada (evento não-pagamento).',
+                'message'     => 'Notificação recebida e ignorada (evento não-pagamento/order).',
                 'log_id'      => $logId,
             ];
         }
 
-        // 3. Consulta autoritativa na API oficial do Mercado Pago antes de atualizar o banco
+        // 3. Consulta autoritativa na API oficial do Mercado Pago (Orders ou Payments) antes de atualizar o banco
         try {
-            $payment = $this->mp->getPayment((int)$dataId);
+            $payment = $isOrderEvent
+                ? $this->mp->getOrder($dataId)
+                : $this->mp->getPayment((int)$dataId);
 
             $cobranca = $this->repo->findByMpPaymentId($dataId);
             if (!$cobranca && !empty($payment['external_reference'])) {
@@ -375,7 +389,7 @@ final class PagamentoService
             }
 
             if (!$cobranca) {
-                $this->repo->updateWebhookLog($logId, true, 'Pagamento #' . $dataId . ' consultado, mas sem cobrança correspondente no banco local.');
+                $this->repo->updateWebhookLog($logId, true, 'Recurso #' . $dataId . ' consultado, mas sem cobrança correspondente no banco local.');
                 return [
                     'http_status' => 200,
                     'ok'          => true,
@@ -397,7 +411,7 @@ final class PagamentoService
                 'log_id'      => $logId,
             ];
         } catch (Throwable $e) {
-            error_log('[Webhook MercadoPago] Erro ao processar pagamento #' . $dataId . ': ' . $e->getMessage());
+            error_log('[Webhook MercadoPago] Erro ao processar recurso #' . $dataId . ': ' . $e->getMessage());
             $this->repo->updateWebhookLog($logId, false, $e->getMessage());
             return [
                 'http_status' => 500,

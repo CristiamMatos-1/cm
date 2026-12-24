@@ -81,9 +81,13 @@ $docType = strlen($cpfDigits) > 11 ? 'CNPJ' : 'CPF';
                 <!-- Painel Pix (QR Code + Copia e Cola + Contador de Expiração) -->
                 <div id="mp-pix-panel" class="<?= $hasActivePix ? '' : 'hidden' ?> mb-6 p-5 rounded-xl bg-emerald-50/70 border border-emerald-200">
                     <div class="flex flex-col md:flex-row gap-6 items-center">
-                        <div class="w-56 h-56 bg-white rounded-xl border border-emerald-200 flex items-center justify-center p-2 shrink-0 shadow-sm">
+                        <div class="w-56 h-56 bg-white rounded-xl border border-emerald-200 flex flex-col items-center justify-center p-3 shrink-0 shadow-sm text-center">
                             <img id="pix-qr-img" src="<?= Security::esc($qrImg) ?>" alt="QR Code Pix Mercado Pago" class="w-full h-full object-contain <?= $qrImg === '' ? 'hidden' : '' ?>">
-                            <span id="pix-qr-placeholder" class="text-xs text-gray-400 text-center <?= $qrImg !== '' ? 'hidden' : '' ?>">Carregando QR Code...</span>
+                            <div id="pix-qr-placeholder" class="<?= $qrImg !== '' ? 'hidden' : '' ?> flex flex-col items-center justify-center gap-2 text-emerald-700">
+                                <i class="fas fa-qrcode text-5xl opacity-70"></i>
+                                <span class="text-xs font-semibold text-emerald-900">Pix Copia e Cola Gerado</span>
+                                <span class="text-[11px] text-emerald-700 leading-tight">Use o código ao lado ou abra a página oficial do Pix.</span>
+                            </div>
                         </div>
                         <div class="flex-1 w-full space-y-3">
                             <div class="flex flex-wrap items-center justify-between gap-2">
@@ -95,11 +99,15 @@ $docType = strlen($cpfDigits) > 11 ? 'CNPJ' : 'CPF';
                             </div>
                             <p class="text-xs text-emerald-800">Escaneie o QR Code no aplicativo do seu banco ou copie o código Pix Copia e Cola abaixo. A confirmação acontece automaticamente via Webhook.</p>
                             <textarea id="pix-copia-cola" rows="3" readonly class="w-full p-3 font-mono text-xs bg-white border border-emerald-300 rounded-lg"><?= Security::esc($cobranca['qr_code'] ?? '') ?></textarea>
-                            <div class="flex flex-wrap gap-2">
+                            <div class="flex flex-wrap gap-2 items-center">
                                 <button type="button" id="btn-copy-pix" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow">
                                     <i class="fas fa-copy mr-1"></i> Copiar Pix Copia e Cola
                                 </button>
-                                <span class="text-xs text-emerald-700 self-center" id="pix-poll-hint">
+                                <a id="pix-ticket-link" href="<?= Security::esc($cobranca['ticket_url'] ?? '#') ?>" target="_blank" rel="noopener noreferrer"
+                                   class="<?= !empty($cobranca['ticket_url']) ? '' : 'hidden' ?> px-4 py-2 rounded-lg bg-white border border-emerald-400 hover:bg-emerald-100 text-emerald-800 text-xs font-bold">
+                                    <i class="fas fa-external-link-alt mr-1"></i> Abrir Página Oficial do Pix
+                                </a>
+                                <span class="text-xs text-emerald-700" id="pix-poll-hint">
                                     <i class="fas fa-spinner fa-spin mr-1"></i> Verificando confirmação automaticamente...
                                 </span>
                             </div>
@@ -205,6 +213,7 @@ $docType = strlen($cpfDigits) > 11 ? 'CNPJ' : 'CPF';
     const pixImg = document.getElementById('pix-qr-img');
     const pixPlaceholder = document.getElementById('pix-qr-placeholder');
     const pixTextarea = document.getElementById('pix-copia-cola');
+    const pixTicketLink = document.getElementById('pix-ticket-link');
     const countdownEl = document.getElementById('pix-countdown');
     const ticketPanel = document.getElementById('mp-ticket-panel');
     const ticketLink = document.getElementById('mp-ticket-link');
@@ -276,7 +285,8 @@ $docType = strlen($cpfDigits) > 11 ? 'CNPJ' : 'CPF';
     }
 
     function handlePaymentResult(data) {
-        if (data.already_paid || data.status === 'pago' || data.mp_status === 'approved') {
+        const mpStatus = String(data.mp_status || '').toLowerCase();
+        if (data.already_paid || data.status === 'pago' || mpStatus === 'approved' || mpStatus === 'processed' || mpStatus === 'paid') {
             showFeedback('success', 'Pagamento aprovado com sucesso! Atualizando comprovante...');
             if (paidBox) paidBox.classList.remove('hidden');
             setTimeout(function() { window.location.reload(); }, 1200);
@@ -292,6 +302,17 @@ $docType = strlen($cpfDigits) > 11 ? 'CNPJ' : 'CPF';
                     : 'data:image/png;base64,' + data.qr_code_base64;
                 pixImg.classList.remove('hidden');
                 if (pixPlaceholder) pixPlaceholder.classList.add('hidden');
+            } else {
+                pixImg.classList.add('hidden');
+                if (pixPlaceholder) pixPlaceholder.classList.remove('hidden');
+            }
+            if (pixTicketLink) {
+                if (data.ticket_url) {
+                    pixTicketLink.href = data.ticket_url;
+                    pixTicketLink.classList.remove('hidden');
+                } else {
+                    pixTicketLink.classList.add('hidden');
+                }
             }
             if (data.expires_at) {
                 startCountdown(data.expires_at);
@@ -310,13 +331,13 @@ $docType = strlen($cpfDigits) > 11 ? 'CNPJ' : 'CPF';
             return;
         }
 
-        if (data.status === 'em_analise' || data.mp_status === 'in_process') {
+        if (data.status === 'em_analise' || mpStatus === 'in_process' || mpStatus === 'processing') {
             showFeedback('warning', 'Pagamento enviado e em análise pelo Mercado Pago (' + (data.mp_status_detail || 'pending_review') + '). Você será notificado automaticamente assim que aprovado.');
             startStatusPolling();
             return;
         }
 
-        if (data.status === 'rejeitado' || data.mp_status === 'rejected') {
+        if (data.status === 'rejeitado' || mpStatus === 'rejected' || mpStatus === 'failed') {
             showFeedback('error', 'Pagamento recusado (' + (data.mp_status_detail || 'rejected') + '). Verifique os dados do cartão ou tente outro meio de pagamento.');
             return;
         }
@@ -434,11 +455,12 @@ $docType = strlen($cpfDigits) > 11 ? 'CNPJ' : 'CPF';
                 onReady: function() {
                     // Payment Brick pronto para tokenização PCI no browser
                 },
-                onSubmit: function(param) {
+                onSubmit: function(param, additionalData) {
                     return new Promise(function(resolve, reject) {
                         sendPaymentToBackend({
                             selected_payment_method: param.selectedPaymentMethod,
-                            form_data: param.formData
+                            form_data: param.formData,
+                            additional_data: additionalData || null
                         }).then(function(data) {
                             handlePaymentResult(data);
                             resolve();

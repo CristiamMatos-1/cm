@@ -46,14 +46,14 @@ $ambiente = $config['ambiente'] ?? 'sandbox';
                     <input type="radio" name="ambiente" value="sandbox" <?= $ambiente === 'sandbox' ? 'checked' : '' ?> class="mt-1">
                     <div>
                         <span class="font-bold text-gray-800 block">Sandbox / Teste</span>
-                        <span class="text-xs text-gray-600">Utilize credenciais de teste (<code>TEST-...</code>) e cartões/usuários de teste do Mercado Pago Developers.</span>
+                        <span class="text-xs text-gray-600">Utilize as <strong>Credenciais de Teste</strong> da aplicação (<code>APP_USR-...</code> de Conta de Teste em Checkout Transparente 2026 / Orders API ou <code>TEST-...</code> em Payments API) com cartões de teste (<code>APRO</code> / <code>FUND</code>).</span>
                     </div>
                 </label>
                 <label class="flex items-start gap-3 p-4 rounded-xl border-2 cursor-pointer transition <?= $ambiente === 'production' ? 'border-red-500 bg-red-50/50' : 'border-gray-200 hover:border-gray-300' ?>">
                     <input type="radio" name="ambiente" value="production" <?= $ambiente === 'production' ? 'checked' : '' ?> class="mt-1">
                     <div>
                         <span class="font-bold text-gray-800 block">Produção (Cobranças Reais)</span>
-                        <span class="text-xs text-gray-600">Utilize credenciais produtivas (<code>APP_USR-...</code>). Todas as cobranças e baixas via Webhook serão reais.</span>
+                        <span class="text-xs text-gray-600">Utilize credenciais produtivas (<code>APP_USR-...</code> da conta real). Todas as cobranças e baixas via Webhook serão reais.</span>
                     </div>
                 </label>
             </div>
@@ -112,7 +112,7 @@ $ambiente = $config['ambiente'] ?? 'sandbox';
                     <div>
                         <p class="text-xs font-bold uppercase text-slate-600">URL Oficial do Webhook (cadastrar em Mercado Pago Developers → Webhooks)</p>
                         <code id="webhook-url-text" class="text-sm font-mono text-corpBlue-700 break-all"><?= Security::esc($webhookUrl ?? '') ?></code>
-                        <p class="text-xs text-slate-500 mt-1">Habilite os eventos de <strong>Pagamentos</strong> (<code>payment.created</code> e <code>payment.updated</code>) e copie a Assinatura Secreta gerada para o campo acima.</p>
+                        <p class="text-xs text-slate-500 mt-1">Habilite os eventos de <strong>Pagamentos</strong> (<code>payment</code>) e <strong>Pedidos / Orders</strong> (<code>order</code>) e copie a Assinatura Secreta gerada para o campo acima.</p>
                     </div>
                     <button type="button" id="btn-copy-webhook" class="shrink-0 px-3 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-xs font-semibold text-slate-700">
                         <i class="fas fa-copy mr-1"></i> Copiar URL
