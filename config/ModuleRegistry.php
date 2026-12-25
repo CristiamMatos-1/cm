@@ -75,6 +75,7 @@ final class ModuleRegistry
             ];
 
             if ($role === AuthMiddleware::ROLE_ENGENHEIRO || AuthMiddleware::hasPermission('acesso_interno_cliente')) {
+                $menu[] = ['href' => '/admin/buscarDocumento', 'icon' => 'fa-search', 'label' => 'Consulta CPF / CNPJ', 'section' => 'Gestão', 'match' => ['/admin/buscardocumento']];
                 $menu[] = ['href' => '/admin/clientes', 'icon' => 'fa-users', 'label' => 'Clientes', 'section' => 'Gestão', 'match' => ['/admin/clientes', '/admin/editarcliente']];
             }
             if ($role === AuthMiddleware::ROLE_ENGENHEIRO) {
@@ -97,6 +98,7 @@ final class ModuleRegistry
         if (in_array($role, [AuthMiddleware::ROLE_SUPERADMIN, AuthMiddleware::ROLE_ADMIN], true)) {
             $menu = [
                 ['href' => '/admin/dashboard', 'icon' => 'fa-chart-pie', 'label' => 'Dashboard', 'section' => 'Principal', 'match' => ['/admin', '/admin/index', '/admin/dashboard', '/dashboard']],
+                ['href' => '/admin/buscarDocumento', 'icon' => 'fa-search', 'label' => 'Consulta CPF / CNPJ', 'section' => 'Principal', 'match' => ['/admin/buscardocumento']],
                 ['href' => '/m/marketing', 'icon' => 'fa-bullhorn', 'label' => 'Marketing Digital', 'section' => 'Módulos', 'match' => ['/m/marketing']],
                 ['href' => '/m/assistencia-tecnica', 'icon' => 'fa-laptop-medical', 'label' => 'Assistência Técnica', 'section' => 'Módulos', 'match' => ['/m/assistencia-tecnica']],
                 ['href' => '/m/vendas', 'icon' => 'fa-shopping-cart', 'label' => 'Vendas & Catálogo', 'section' => 'Módulos', 'match' => ['/m/vendas']],

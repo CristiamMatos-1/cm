@@ -63,11 +63,11 @@ class AdminController extends Controller {
                 ],
                 'gerar_relatorios' => ['relatorios'],
                 'abrir_chamado_admin' => $staffItsmDefaultRoutes,
-                'acesso_interno_cliente' => ['clientes', 'editarcliente', 'salvaredicaocliente', 'imprimirinformacoescliente', 'pdfinformacoescliente'],
+                'acesso_interno_cliente' => ['clientes', 'editarcliente', 'salvaredicaocliente', 'imprimirinformacoescliente', 'pdfinformacoescliente', 'buscardocumento'],
             ];
 
             $engineerDefaultRoutes = [
-                'clientes', 'editarcliente', 'salvaredicaocliente', 'imprimirinformacoescliente', 'pdfinformacoescliente',
+                'clientes', 'editarcliente', 'salvaredicaocliente', 'imprimirinformacoescliente', 'pdfinformacoescliente', 'buscardocumento',
                 'projetos', 'novoprojeto', 'salvarprojeto', 'editarprojeto', 'salvaredicaoprojeto', 'imprimirprojeto', 'pdfprojeto',
             ];
 
@@ -2662,5 +2662,31 @@ class AdminController extends Controller {
         $avulsoModel->deleteService($id);
         $_SESSION['success'] = 'Serviço avulso excluído com sucesso!';
         $this->redirect('/admin/servicosAvulsos');
+    }
+
+    /**
+     * Consulta Global 360º por CPF / CNPJ (com ou sem pontuação) ou Nome/Razão Social.
+     * Exibe todos os módulos vinculados ao documento pesquisado em uma única tela organizada.
+     */
+    public function buscarDocumento() {
+        $termo = trim((string)($_GET['doc'] ?? $_GET['q'] ?? ''));
+        $resultado = [
+            'termo'        => $termo,
+            'digits'       => preg_replace('/\D+/', '', $termo),
+            'dossies'      => [],
+            'fornecedores' => [],
+            'total_itens'  => 0,
+        ];
+
+        if ($termo !== '') {
+            $svc = new \app\Services\DocumentSearchService();
+            $resultado = $svc->buscar($termo);
+        }
+
+        $this->view('admin/busca_documento', [
+            'title'     => 'Consulta CPF / CNPJ',
+            'termo'     => $termo,
+            'resultado' => $resultado,
+        ]);
     }
 }
