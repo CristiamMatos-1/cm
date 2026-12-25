@@ -18,16 +18,42 @@ class RelatorioPdfService
         $statusLabel = Security::esc(OrdemServicoService::STATUSES[$os['status']] ?? $os['status']);
         $equipTipo = ($os['tipo_equipamento'] ?? '') === 'desktop' ? 'Computador (Desktop)' : 'Notebook';
 
-        $rowsHtml = '';
-        if (empty($itens)) {
-            $rowsHtml = '<tr><td colspan="4" class="center">Sem itens detalhados registrados.</td></tr>';
+        $pricing = new LaborPricingService();
+        $resumo = $pricing->calcularResumoFinanceiroOs($itens);
+
+        $laborItems = array_values(array_filter($itens, static fn(array $it): bool => ($it['tipo'] ?? '') === 'mao_obra'));
+        $partItems  = array_values(array_filter($itens, static fn(array $it): bool => ($it['tipo'] ?? '') !== 'mao_obra'));
+
+        $laborRowsHtml = '';
+        if (empty($laborItems)) {
+            $laborRowsHtml = '<tr><td colspan="5" class="center">Nenhum serviço de mão de obra discriminado.</td></tr>';
         } else {
-            foreach ($itens as $it) {
-                $tipoLbl = ($it['tipo'] ?? '') === 'peca' ? 'Peça / Hardware' : 'Mão de Obra';
-                $rowsHtml .= '<tr>'
-                    . '<td>' . $tipoLbl . '</td>'
+            foreach ($laborItems as $it) {
+                $aliqIss = isset($it['aliquota_iss']) ? (float)$it['aliquota_iss'] : LaborPricingService::ISS_NOVA_LIMA_PADRAO;
+                $aliqFed = isset($it['aliquota_federal']) ? (float)$it['aliquota_federal'] : LaborPricingService::FEDERAL_SERVICO_PADRAO;
+                $aliqTot = round($aliqIss + $aliqFed, 2);
+                $valImp  = isset($it['valor_imposto']) && (float)$it['valor_imposto'] > 0
+                    ? (float)$it['valor_imposto']
+                    : round((float)$it['subtotal'] * ($aliqTot / 100), 2);
+                $lc = Security::esc((string)($it['codigo_servico_lc116'] ?? '14.01'));
+                $laborRowsHtml .= '<tr>'
+                    . '<td>' . Security::esc($it['descricao']) . '<br><small style="color:#475569;">LC 116/2003: ' . $lc . ' · Tributos Nova Lima/MG: ' . number_format($aliqTot, 2, ',', '.') . '% (' . UI::money($valImp) . ')</small></td>'
+                    . '<td class="center">' . (int)$it['quantidade'] . '</td>'
+                    . '<td class="num">' . UI::money($it['valor_unitario']) . '</td>'
+                    . '<td class="num">' . UI::money($it['subtotal']) . '</td>'
+                    . '</tr>';
+            }
+        }
+
+        $partRowsHtml = '';
+        if (empty($partItems)) {
+            $partRowsHtml = '<tr><td colspan="4" class="center">Nenhuma peça ou hardware faturado nesta OS.</td></tr>';
+        } else {
+            foreach ($partItems as $it) {
+                $partRowsHtml .= '<tr>'
                     . '<td>' . Security::esc($it['descricao']) . '</td>'
                     . '<td class="center">' . (int)$it['quantidade'] . '</td>'
+                    . '<td class="num">' . UI::money($it['valor_unitario']) . '</td>'
                     . '<td class="num">' . UI::money($it['subtotal']) . '</td>'
                     . '</tr>';
             }
@@ -61,14 +87,39 @@ class RelatorioPdfService
             . '<div class="box"><p><strong>Serviço Executado:</strong><br>' . nl2br(Security::esc($os['solucao_aplicada'] ?: 'Serviço em finalização.')) . '</p>'
             . '<p style="margin-bottom:0;"><strong>Hardware / Peças Utilizadas:</strong><br>' . nl2br(Security::esc($os['pecas_trocadas'] ?: 'Nenhuma peça ou hardware utilizado.')) . '</p></div>';
 
-        $body .= '<h2>6. Resumo Financeiro da Ordem de Serviço</h2>'
+        $body .= '<h2>6. Discriminação de Mão de Obra, Peças e Tributos (Nova Lima - MG)</h2>'
+            . '<p style="margin:6px 0 4px;"><strong>6.1 Mão de Obra Especializada (Serviços Técnicos — Itens Separados)</strong></p>'
             . '<table class="doc-table">'
-            . '<thead><tr><th>Tipo</th><th>Descrição do Serviço / Hardware</th><th class="center">Qtd</th><th class="num">Subtotal</th></tr></thead>'
-            . '<tbody>' . $rowsHtml . '</tbody>'
-            . '</table>'
-            . '<div class="totals">Peças: ' . UI::money($os['valor_pecas'] ?? 0)
-            . ' &middot; Mão de Obra: ' . UI::money($os['valor_mao_obra'] ?? 0)
-            . ' &middot; TOTAL: ' . UI::money($os['valor_total'] ?? 0) . '</div>';
+            . '<thead><tr><th>Descrição do Serviço Técnico</th><th class="center">Qtd</th><th class="num">Unitário</th><th class="num">Subtotal</th></tr></thead>'
+            . '<tbody>' . $laborRowsHtml . '</tbody>'
+            . '</table>';
+
+        if (!empty($partItems)) {
+            $body .= '<p style="margin:10px 0 4px;"><strong>6.2 Peças / Hardware Utilizados</strong></p>'
+                . '<table class="doc-table">'
+                . '<thead><tr><th>Descrição da Peça / Hardware</th><th class="center">Qtd</th><th class="num">Unitário</th><th class="num">Subtotal</th></tr></thead>'
+                . '<tbody>' . $partRowsHtml . '</tbody>'
+                . '</table>';
+        }
+
+        $body .= '<div class="totals">'
+            . 'Mão de Obra: ' . UI::money($resumo['total_mao_obra'])
+            . ' &middot; Peças / Hardware: ' . UI::money($resumo['total_pecas'])
+            . ' &middot; TOTAL DA OS: ' . UI::money($resumo['total_bruto'])
+            . '</div>';
+
+        // Transparência Tributária — Município de Nova Lima - MG (SEM exibir custo ou lucro interno!)
+        if ($resumo['total_mao_obra'] > 0) {
+            $body .= '<div class="box" style="margin-top:10px;">'
+                . '<p style="margin:0 0 4px;"><strong>Transparência Tributária sobre Serviços — ' . Security::esc($resumo['municipio']) . ' (Lei nº 12.741/2012):</strong></p>'
+                . '<p style="margin:0;">Base de Mão de Obra: <strong>' . UI::money($resumo['total_mao_obra']) . '</strong> '
+                . '(LC 116/2003: ' . Security::esc($resumo['codigos_lc116']) . ') · '
+                . 'ISSQN Municipal (' . Security::esc($resumo['municipio']) . ' — ' . number_format($resumo['aliquota_iss_efetiva'], 2, ',', '.') . '%): <strong>' . UI::money($resumo['iss_mao_obra']) . '</strong> · '
+                . 'Tributos Federais sobre Serviços (' . number_format($resumo['aliquota_federal_efetiva'], 2, ',', '.') . '%): <strong>' . UI::money($resumo['federal_mao_obra']) . '</strong> · '
+                . 'Total de Tributos Incidentes sobre a Mão de Obra (' . number_format($resumo['aliquota_servico_efetiva'], 2, ',', '.') . '%): <strong>' . UI::money($resumo['imposto_mao_obra']) . '</strong> '
+                . '<em>(valores já inclusos no preço final apresentado ao cliente)</em>.</p>'
+                . '</div>';
+        }
 
         $body .= '<div class="box" style="margin-top:12px;">'
             . '<p style="margin:0;"><strong>Termo de Garantia:</strong> Este serviço possui garantia de <strong>' . (int)($os['garantia_dias'] ?? 90) . ' dias</strong> contados a partir da entrega/retirada do equipamento ('

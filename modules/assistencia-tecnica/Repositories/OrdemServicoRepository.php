@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Modules\AssistenciaTecnica\Repositories;
 
 use Config\Database;
+use Modules\AssistenciaTecnica\Services\LaborPricingService;
 use PDO;
 
 class OrdemServicoRepository
@@ -13,6 +14,123 @@ class OrdemServicoRepository
     public function __construct(?PDO $db = null)
     {
         $this->db = $db ?? Database::connection();
+    }
+
+    /**
+     * Popula o catálogo de mão de obra especializada (Nova Lima / Grande BH - MG)
+     * apenas se a tabela ainda estiver vazia (100% seguro, nunca sobrescreve edições).
+     */
+    public function ensureDefaultCatalogSeeded(): void
+    {
+        try {
+            $count = (int)$this->db->query("SELECT COUNT(*) FROM os_mao_obra_catalogo")->fetchColumn();
+            if ($count > 0) {
+                return;
+            }
+            $stmt = $this->db->prepare("
+                INSERT INTO os_mao_obra_catalogo
+                    (nome, categoria, descricao_tecnica, valor_padrao, custo_operacional, aliquota_iss, aliquota_federal, codigo_servico_lc116, ativo)
+                VALUES
+                    (:nome, :categoria, :descricao_tecnica, :valor_padrao, :custo_operacional, :aliquota_iss, :aliquota_federal, :codigo_servico_lc116, 1)
+            ");
+            foreach (LaborPricingService::defaultCatalogServices() as $srv) {
+                $stmt->execute([
+                    ':nome'                 => $srv['nome'],
+                    ':categoria'            => $srv['categoria'],
+                    ':descricao_tecnica'    => $srv['descricao_tecnica'],
+                    ':valor_padrao'         => $srv['valor_padrao'],
+                    ':custo_operacional'    => $srv['custo_operacional'],
+                    ':aliquota_iss'         => $srv['aliquota_iss'],
+                    ':aliquota_federal'     => $srv['aliquota_federal'],
+                    ':codigo_servico_lc116' => $srv['codigo_servico_lc116'],
+                ]);
+            }
+        } catch (\Throwable $e) {
+            error_log('[OrdemServicoRepository::ensureDefaultCatalogSeeded] ' . $e->getMessage());
+        }
+    }
+
+    public function listLaborCatalog(bool $onlyActive = false, string $busca = ''): array
+    {
+        $this->ensureDefaultCatalogSeeded();
+        $sql = "SELECT * FROM os_mao_obra_catalogo WHERE 1=1";
+        $params = [];
+        if ($onlyActive) {
+            $sql .= " AND ativo = 1";
+        }
+        if (trim($busca) !== '') {
+            $sql .= " AND (nome LIKE :q1 OR categoria LIKE :q2 OR descricao_tecnica LIKE :q3)";
+            $like = '%' . trim($busca) . '%';
+            $params[':q1'] = $like;
+            $params[':q2'] = $like;
+            $params[':q3'] = $like;
+        }
+        $sql .= " ORDER BY ativo DESC, categoria ASC, nome ASC";
+        $stmt = $this->db->prepare($sql);
+        foreach ($params as $k => $v) {
+            $stmt->bindValue($k, $v);
+        }
+        $stmt->execute();
+        return $stmt->fetchAll();
+    }
+
+    public function findLaborCatalogById(int $id): ?array
+    {
+        if ($id <= 0) {
+            return null;
+        }
+        $stmt = $this->db->prepare("SELECT * FROM os_mao_obra_catalogo WHERE id = :id LIMIT 1");
+        $stmt->bindValue(':id', $id, PDO::PARAM_INT);
+        $stmt->execute();
+        $row = $stmt->fetch();
+        return $row ?: null;
+    }
+
+    public function saveLaborCatalogItem(array $data, ?int $id = null): int
+    {
+        if ($id !== null && $id > 0) {
+            $stmt = $this->db->prepare("
+                UPDATE os_mao_obra_catalogo SET
+                    nome = :nome,
+                    categoria = :categoria,
+                    descricao_tecnica = :descricao_tecnica,
+                    valor_padrao = :valor_padrao,
+                    custo_operacional = :custo_operacional,
+                    aliquota_iss = :aliquota_iss,
+                    aliquota_federal = :aliquota_federal,
+                    codigo_servico_lc116 = :codigo_servico_lc116,
+                    ativo = :ativo
+                WHERE id = :id
+            ");
+            $stmt->bindValue(':id', $id, PDO::PARAM_INT);
+        } else {
+            $stmt = $this->db->prepare("
+                INSERT INTO os_mao_obra_catalogo
+                    (nome, categoria, descricao_tecnica, valor_padrao, custo_operacional, aliquota_iss, aliquota_federal, codigo_servico_lc116, ativo)
+                VALUES
+                    (:nome, :categoria, :descricao_tecnica, :valor_padrao, :custo_operacional, :aliquota_iss, :aliquota_federal, :codigo_servico_lc116, :ativo)
+            ");
+        }
+
+        $stmt->bindValue(':nome', $data['nome']);
+        $stmt->bindValue(':categoria', $data['categoria'] ?: 'Manutenção Geral');
+        $stmt->bindValue(':descricao_tecnica', ($data['descricao_tecnica'] ?? '') !== '' ? $data['descricao_tecnica'] : null);
+        $stmt->bindValue(':valor_padrao', max(0.0, round((float)$data['valor_padrao'], 2)));
+        $stmt->bindValue(':custo_operacional', max(0.0, round((float)($data['custo_operacional'] ?? 0), 2)));
+        $stmt->bindValue(':aliquota_iss', max(0.0, min(5.0, round((float)($data['aliquota_iss'] ?? LaborPricingService::ISS_NOVA_LIMA_PADRAO), 2))));
+        $stmt->bindValue(':aliquota_federal', max(0.0, min(35.0, round((float)($data['aliquota_federal'] ?? LaborPricingService::FEDERAL_SERVICO_PADRAO), 2))));
+        $stmt->bindValue(':codigo_servico_lc116', $data['codigo_servico_lc116'] ?: '14.01');
+        $stmt->bindValue(':ativo', isset($data['ativo']) ? (int)$data['ativo'] : 1, PDO::PARAM_INT);
+        $stmt->execute();
+
+        return ($id !== null && $id > 0) ? $id : (int)$this->db->lastInsertId();
+    }
+
+    public function toggleLaborCatalogItem(int $id): bool
+    {
+        $stmt = $this->db->prepare("UPDATE os_mao_obra_catalogo SET ativo = CASE WHEN ativo = 1 THEN 0 ELSE 1 END WHERE id = :id");
+        $stmt->bindValue(':id', $id, PDO::PARAM_INT);
+        return $stmt->execute();
     }
 
     public function listAll(?string $statusFilter = null): array
@@ -187,12 +305,12 @@ class OrdemServicoRepository
     }
 
     /**
-     * Atualiza o item principal de mão de obra da OS quando o técnico ajusta o valor diretamente na bancada.
+     * Compatibilidade retroativa: atualiza o item principal de mão de obra apenas se houver <= 1 item.
      */
     public function syncDirectLaborItem(int $ordemId, float $valorMaoObra, string $descricao = 'Mão de Obra — Manutenção Técnica'): void
     {
         $valorMaoObra = max(0.0, round($valorMaoObra, 2));
-        $stmt = $this->db->prepare("SELECT id FROM os_orcamento_itens WHERE ordem_id = :ordem_id AND tipo = 'mao_obra' ORDER BY id ASC");
+        $stmt = $this->db->prepare("SELECT * FROM os_orcamento_itens WHERE ordem_id = :ordem_id AND tipo = 'mao_obra' ORDER BY id ASC");
         $stmt->bindValue(':ordem_id', $ordemId, PDO::PARAM_INT);
         $stmt->execute();
         $rows = $stmt->fetchAll();
@@ -209,29 +327,160 @@ class OrdemServicoRepository
         if (empty($rows)) {
             $this->addBudgetItem($ordemId, 'mao_obra', $descricao, 1, $valorMaoObra);
         } elseif (count($rows) === 1) {
-            $upd = $this->db->prepare("UPDATE os_orcamento_itens SET quantidade = 1, valor_unitario = :v, subtotal = :s WHERE id = :id");
+            $aliqImp = (float)($rows[0]['aliquota_imposto'] ?? (LaborPricingService::ISS_NOVA_LIMA_PADRAO + LaborPricingService::FEDERAL_SERVICO_PADRAO));
+            $valImp = round($valorMaoObra * ($aliqImp / 100), 2);
+            $upd = $this->db->prepare("
+                UPDATE os_orcamento_itens
+                SET quantidade = 1, valor_unitario = :v, subtotal = :s, valor_imposto = :vi
+                WHERE id = :id
+            ");
             $upd->bindValue(':v', $valorMaoObra);
             $upd->bindValue(':s', $valorMaoObra);
+            $upd->bindValue(':vi', $valImp);
             $upd->bindValue(':id', (int)$rows[0]['id'], PDO::PARAM_INT);
             $upd->execute();
         }
     }
 
-    public function addBudgetItem(int $ordemId, string $tipo, string $descricao, int $quantidade, float $valorUnitario): int
-    {
+    public function addBudgetItem(
+        int $ordemId,
+        string $tipo,
+        string $descricao,
+        int $quantidade,
+        float $valorUnitario,
+        array $meta = []
+    ): int {
+        $quantidade = max(1, $quantidade);
+        $valorUnitario = max(0.0, round($valorUnitario, 2));
         $subtotal = round($quantidade * $valorUnitario, 2);
+
+        $servicoCatalogoId = !empty($meta['servico_catalogo_id']) ? (int)$meta['servico_catalogo_id'] : null;
+        $custoUnitario = max(0.0, round((float)($meta['custo_unitario'] ?? 0), 2));
+
+        if ($tipo === 'mao_obra') {
+            $aliqIss = isset($meta['aliquota_iss'])
+                ? max(0.0, min(5.0, round((float)$meta['aliquota_iss'], 2)))
+                : LaborPricingService::ISS_NOVA_LIMA_PADRAO;
+            $aliqFed = isset($meta['aliquota_federal'])
+                ? max(0.0, min(35.0, round((float)$meta['aliquota_federal'], 2)))
+                : LaborPricingService::FEDERAL_SERVICO_PADRAO;
+            $aliqImp = round($aliqIss + $aliqFed, 2);
+            $codigoLc116 = trim((string)($meta['codigo_servico_lc116'] ?? '14.01')) ?: '14.01';
+        } else {
+            $aliqIss = 0.00;
+            $aliqImp = isset($meta['aliquota_imposto'])
+                ? max(0.0, min(40.0, round((float)$meta['aliquota_imposto'], 2)))
+                : LaborPricingService::TRIBUTO_PECA_PADRAO;
+            $aliqFed = $aliqImp;
+            $codigoLc116 = null;
+        }
+
+        $valorImposto = round($subtotal * ($aliqImp / 100), 2);
+
         $stmt = $this->db->prepare("
-            INSERT INTO os_orcamento_itens (ordem_id, tipo, descricao, quantidade, valor_unitario, subtotal)
-            VALUES (:ordem_id, :tipo, :descricao, :quantidade, :valor_unitario, :subtotal)
+            INSERT INTO os_orcamento_itens (
+                ordem_id, servico_catalogo_id, tipo, descricao, quantidade, valor_unitario,
+                custo_unitario, aliquota_iss, aliquota_federal, aliquota_imposto, valor_imposto,
+                codigo_servico_lc116, subtotal
+            ) VALUES (
+                :ordem_id, :servico_catalogo_id, :tipo, :descricao, :quantidade, :valor_unitario,
+                :custo_unitario, :aliquota_iss, :aliquota_federal, :aliquota_imposto, :valor_imposto,
+                :codigo_servico_lc116, :subtotal
+            )
         ");
         $stmt->bindValue(':ordem_id', $ordemId, PDO::PARAM_INT);
+        $stmt->bindValue(':servico_catalogo_id', $servicoCatalogoId, $servicoCatalogoId !== null ? PDO::PARAM_INT : PDO::PARAM_NULL);
         $stmt->bindValue(':tipo', $tipo);
         $stmt->bindValue(':descricao', $descricao);
         $stmt->bindValue(':quantidade', $quantidade, PDO::PARAM_INT);
         $stmt->bindValue(':valor_unitario', $valorUnitario);
+        $stmt->bindValue(':custo_unitario', $custoUnitario);
+        $stmt->bindValue(':aliquota_iss', $aliqIss);
+        $stmt->bindValue(':aliquota_federal', $aliqFed);
+        $stmt->bindValue(':aliquota_imposto', $aliqImp);
+        $stmt->bindValue(':valor_imposto', $valorImposto);
+        $stmt->bindValue(':codigo_servico_lc116', $codigoLc116);
         $stmt->bindValue(':subtotal', $subtotal);
         $stmt->execute();
         return (int)$this->db->lastInsertId();
+    }
+
+    public function findBudgetItemById(int $itemId): ?array
+    {
+        $stmt = $this->db->prepare("SELECT * FROM os_orcamento_itens WHERE id = :id LIMIT 1");
+        $stmt->bindValue(':id', $itemId, PDO::PARAM_INT);
+        $stmt->execute();
+        $row = $stmt->fetch();
+        return $row ?: null;
+    }
+
+    public function updateBudgetItem(int $itemId, array $data): ?int
+    {
+        $current = $this->findBudgetItemById($itemId);
+        if (!$current) {
+            return null;
+        }
+
+        $tipo = (string)$current['tipo'];
+        $descricao = trim((string)($data['descricao'] ?? $current['descricao']));
+        if ($descricao === '') {
+            $descricao = (string)$current['descricao'];
+        }
+        $quantidade = max(1, (int)($data['quantidade'] ?? $current['quantidade']));
+        $valorUnitario = max(0.0, round((float)($data['valor_unitario'] ?? $current['valor_unitario']), 2));
+        $subtotal = round($quantidade * $valorUnitario, 2);
+        $custoUnitario = array_key_exists('custo_unitario', $data)
+            ? max(0.0, round((float)$data['custo_unitario'], 2))
+            : (float)($current['custo_unitario'] ?? 0);
+
+        if ($tipo === 'mao_obra') {
+            $aliqIss = array_key_exists('aliquota_iss', $data)
+                ? max(0.0, min(5.0, round((float)$data['aliquota_iss'], 2)))
+                : (float)($current['aliquota_iss'] ?? LaborPricingService::ISS_NOVA_LIMA_PADRAO);
+            $aliqFed = array_key_exists('aliquota_federal', $data)
+                ? max(0.0, min(35.0, round((float)$data['aliquota_federal'], 2)))
+                : (float)($current['aliquota_federal'] ?? LaborPricingService::FEDERAL_SERVICO_PADRAO);
+            $aliqImp = round($aliqIss + $aliqFed, 2);
+            $codigoLc = trim((string)($data['codigo_servico_lc116'] ?? ($current['codigo_servico_lc116'] ?? '14.01'))) ?: '14.01';
+        } else {
+            $aliqIss = 0.00;
+            $aliqImp = array_key_exists('aliquota_imposto', $data)
+                ? max(0.0, min(40.0, round((float)$data['aliquota_imposto'], 2)))
+                : (float)($current['aliquota_imposto'] ?? LaborPricingService::TRIBUTO_PECA_PADRAO);
+            $aliqFed = $aliqImp;
+            $codigoLc = null;
+        }
+
+        $valorImposto = round($subtotal * ($aliqImp / 100), 2);
+
+        $stmt = $this->db->prepare("
+            UPDATE os_orcamento_itens SET
+                descricao = :descricao,
+                quantidade = :quantidade,
+                valor_unitario = :valor_unitario,
+                custo_unitario = :custo_unitario,
+                aliquota_iss = :aliquota_iss,
+                aliquota_federal = :aliquota_federal,
+                aliquota_imposto = :aliquota_imposto,
+                valor_imposto = :valor_imposto,
+                codigo_servico_lc116 = :codigo_servico_lc116,
+                subtotal = :subtotal
+            WHERE id = :id
+        ");
+        $stmt->bindValue(':descricao', $descricao);
+        $stmt->bindValue(':quantidade', $quantidade, PDO::PARAM_INT);
+        $stmt->bindValue(':valor_unitario', $valorUnitario);
+        $stmt->bindValue(':custo_unitario', $custoUnitario);
+        $stmt->bindValue(':aliquota_iss', $aliqIss);
+        $stmt->bindValue(':aliquota_federal', $aliqFed);
+        $stmt->bindValue(':aliquota_imposto', $aliqImp);
+        $stmt->bindValue(':valor_imposto', $valorImposto);
+        $stmt->bindValue(':codigo_servico_lc116', $codigoLc);
+        $stmt->bindValue(':subtotal', $subtotal);
+        $stmt->bindValue(':id', $itemId, PDO::PARAM_INT);
+        $stmt->execute();
+
+        return (int)$current['ordem_id'];
     }
 
     public function removeBudgetItem(int $itemId): ?int
@@ -251,38 +500,46 @@ class OrdemServicoRepository
 
     public function recalculateTotals(int $ordemId): void
     {
-        $stmt = $this->db->prepare("
-            SELECT
-                COALESCE(SUM(CASE WHEN tipo = 'peca' THEN subtotal ELSE 0 END), 0) AS pecas,
-                COALESCE(SUM(CASE WHEN tipo = 'mao_obra' THEN subtotal ELSE 0 END), 0) AS mao_obra,
-                COALESCE(SUM(subtotal), 0) AS total,
-                SUM(CASE WHEN tipo = 'peca' THEN 1 ELSE 0 END) AS qtd_pecas
-            FROM os_orcamento_itens
-            WHERE ordem_id = :ordem_id
-        ");
-        $stmt->bindValue(':ordem_id', $ordemId, PDO::PARAM_INT);
-        $stmt->execute();
-        $totals = $stmt->fetch() ?: ['pecas' => 0, 'mao_obra' => 0, 'total' => 0, 'qtd_pecas' => 0];
+        $itens = $this->getBudgetItems($ordemId);
+        $pricing = new LaborPricingService();
+        $resumo = $pricing->calcularResumoFinanceiroOs($itens);
+
+        $qtdPecas = 0;
+        foreach ($itens as $it) {
+            if (($it['tipo'] ?? '') === 'peca') {
+                $qtdPecas++;
+            }
+        }
 
         $upd = $this->db->prepare("
             UPDATE os_ordens
             SET valor_pecas = :pecas,
                 valor_mao_obra = :mao_obra,
                 valor_total = :total,
+                valor_impostos = :impostos,
+                valor_custo_total = :custo_total,
+                lucro_liquido = :lucro_liquido,
                 usou_pecas = CASE WHEN :qtd_pecas > 0 THEN 1 ELSE usou_pecas END
             WHERE id = :id
         ");
-        $upd->bindValue(':pecas', $totals['pecas']);
-        $upd->bindValue(':mao_obra', $totals['mao_obra']);
-        $upd->bindValue(':total', $totals['total']);
-        $upd->bindValue(':qtd_pecas', (int)($totals['qtd_pecas'] ?? 0), PDO::PARAM_INT);
+        $upd->bindValue(':pecas', $resumo['total_pecas']);
+        $upd->bindValue(':mao_obra', $resumo['total_mao_obra']);
+        $upd->bindValue(':total', $resumo['total_bruto']);
+        $upd->bindValue(':impostos', $resumo['imposto_total']);
+        $upd->bindValue(':custo_total', $resumo['custo_total']);
+        $upd->bindValue(':lucro_liquido', $resumo['lucro_liquido']);
+        $upd->bindValue(':qtd_pecas', $qtdPecas, PDO::PARAM_INT);
         $upd->bindValue(':id', $ordemId, PDO::PARAM_INT);
         $upd->execute();
     }
 
     public function getBudgetItems(int $ordemId): array
     {
-        $stmt = $this->db->prepare("SELECT * FROM os_orcamento_itens WHERE ordem_id = :ordem_id ORDER BY tipo ASC, id ASC");
+        $stmt = $this->db->prepare("
+            SELECT * FROM os_orcamento_itens
+            WHERE ordem_id = :ordem_id
+            ORDER BY FIELD(tipo, 'mao_obra', 'peca'), id ASC
+        ");
         $stmt->bindValue(':ordem_id', $ordemId, PDO::PARAM_INT);
         $stmt->execute();
         return $stmt->fetchAll();

@@ -89,8 +89,8 @@ $selectedClienteId = (int)($selectedClienteId ?? 0);
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
                 <div class="md:col-span-2">
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Descrição do Serviço *</label>
-                    <input type="text" name="descricao_servico" required placeholder="Ex: Manutenção corretiva, formatação com backup, limpeza interna e upgrade de SSD/RAM" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-corpBlue-500">
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Resumo Geral do Serviço (opcional — preenchido automaticamente pelos itens de mão de obra abaixo)</label>
+                    <input type="text" name="descricao_servico" placeholder="Ex: Manutenção corretiva, formatação com backup, limpeza interna e upgrade de SSD/RAM" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-corpBlue-500">
                 </div>
 
                 <div class="md:col-span-2">
@@ -110,28 +110,107 @@ $selectedClienteId = (int)($selectedClienteId ?? 0);
             </div>
         </div>
 
-        <!-- BLOCO 3: PREÇO DA MÃO DE OBRA E PEÇAS / HARDWARE UTILIZADO -->
+        <?php
+        // Sanitiza catálogo para JS: NUNCA envia custo_operacional para o browser quando !isAdmin
+        $catalogForJs = [];
+        foreach (($laborCatalog ?? []) as $catItem) {
+            $entry = [
+                'id'               => (int)$catItem['id'],
+                'nome'             => (string)$catItem['nome'],
+                'categoria'        => (string)$catItem['categoria'],
+                'valor_padrao'     => (float)$catItem['valor_padrao'],
+                'aliquota_iss'     => (float)$catItem['aliquota_iss'],
+                'aliquota_federal' => (float)$catItem['aliquota_federal'],
+                'codigo_lc116'     => (string)$catItem['codigo_servico_lc116'],
+            ];
+            if (!empty($isAdmin)) {
+                $entry['custo_operacional'] = (float)$catItem['custo_operacional'];
+            }
+            $catalogForJs[] = $entry;
+        }
+        ?>
+
+        <!-- BLOCO 3: MÃO DE OBRA (ITENS SEPARADOS) E PEÇAS / HARDWARE UTILIZADO -->
         <div class="bg-white rounded-xl shadow-sm border-2 border-emerald-100 p-6 space-y-5">
-            <h3 class="text-base font-bold text-emerald-950 border-b border-emerald-100 pb-2">
-                <i class="fas fa-microchip text-emerald-600 mr-2"></i> 3. Preço da Mão de Obra e Uso de Peças / Hardware
-            </h3>
-
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-5 items-end">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-emerald-100 pb-3">
                 <div>
-                    <label for="os-valor-mao-obra" class="block text-sm font-semibold text-gray-700 mb-1">Preço da Mão de Obra (R$)</label>
-                    <input type="text" id="os-valor-mao-obra" name="valor_mao_obra" value="0,00" placeholder="180,00" class="w-full px-3.5 py-2.5 text-sm font-semibold border border-emerald-300 rounded-lg focus:ring-2 focus:ring-emerald-500">
-                    <p class="text-xs text-gray-500 mt-1">Valor cobrado pelo serviço técnico / manutenção.</p>
+                    <h3 class="text-base font-bold text-emerald-950">
+                        <i class="fas fa-tools text-emerald-600 mr-2"></i> 3. Mão de Obra (Itens Separados) e Uso de Peças / Hardware
+                    </h3>
+                    <p class="text-xs text-gray-500">Adicione cada serviço de mão de obra separadamente com descrição e valor próprio (selecione da tabela de especialistas ou digite livremente). Tributação padrão: <strong>Nova Lima - MG</strong>.</p>
                 </div>
+                <div class="flex flex-wrap gap-2 shrink-0">
+                    <a href="<?= BASE_URL ?>/m/assistencia-tecnica/servicos" target="_blank" class="text-xs bg-emerald-50 text-emerald-800 border border-emerald-200 px-3 py-2 rounded-lg hover:bg-emerald-100 font-semibold">
+                        <i class="fas fa-tags mr-1"></i> Catálogo / Sugerir Preços
+                    </a>
+                    <button type="button" id="btn-add-os-labor" class="text-xs bg-corpBlue-600 text-white px-3.5 py-2 rounded-lg hover:bg-corpBlue-700 font-semibold">
+                        <i class="fas fa-plus mr-1"></i> Adicionar Mão de Obra
+                    </button>
+                </div>
+            </div>
 
-                <div class="p-3.5 rounded-lg bg-purple-50 border border-purple-200">
-                    <label class="flex items-center gap-2.5 cursor-pointer select-none">
-                        <input type="checkbox" id="os-usou-pecas" name="usou_pecas" value="1" class="h-5 w-5 rounded text-purple-600 focus:ring-purple-500">
-                        <div>
-                            <span class="block text-sm font-bold text-purple-950">Houve uso de peças / hardware?</span>
-                            <span class="block text-xs text-purple-700">Marque para informar qual hardware foi usado e o preço de cada peça.</span>
+            <!-- Lista Dinâmica de Itens Separados de Mão de Obra -->
+            <div id="os-labor-container" class="space-y-3">
+                <div class="os-labor-row p-3.5 bg-blue-50/50 rounded-lg border border-blue-200 space-y-2.5">
+                    <div class="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
+                        <div class="md:col-span-5">
+                            <label class="block text-[11px] font-semibold text-blue-900 mb-1">Selecionar da Tabela Especialista (opcional)</label>
+                            <select name="mao_obra_catalogo_id[]" class="os-labor-catalog w-full px-2.5 py-2 text-xs border border-blue-200 rounded bg-white">
+                                <option value="">— Digitar serviço personalizado —</option>
+                                <?php foreach ($catalogForJs as $srv): ?>
+                                    <option value="<?= (int)$srv['id'] ?>">
+                                        [<?= Security::esc($srv['categoria']) ?>] <?= Security::esc($srv['nome']) ?> — R$ <?= number_format($srv['valor_padrao'], 2, ',', '.') ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
                         </div>
-                    </label>
+                        <div class="md:col-span-7">
+                            <label class="block text-[11px] font-semibold text-gray-700 mb-1">Descrição Individual da Mão de Obra</label>
+                            <input type="text" name="mao_obra_descricao[]" placeholder="Ex: Formatação completa + drivers / Limpeza interna com pasta térmica" class="os-labor-desc w-full px-3 py-2 text-sm border rounded bg-white">
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 sm:grid-cols-12 gap-2.5 items-end">
+                        <div class="sm:col-span-2">
+                            <label class="block text-[11px] font-medium text-gray-600 mb-1">Qtd</label>
+                            <input type="number" name="mao_obra_quantidade[]" value="1" min="1" class="os-labor-qty w-full px-2.5 py-1.5 text-sm border rounded bg-white">
+                        </div>
+                        <div class="sm:col-span-3">
+                            <label class="block text-[11px] font-semibold text-blue-900 mb-1">Valor Unit. (R$)</label>
+                            <input type="text" name="mao_obra_valor[]" placeholder="180,00" class="os-labor-price w-full px-2.5 py-1.5 text-sm font-bold border border-blue-300 rounded bg-white">
+                        </div>
+                        <div class="sm:col-span-2">
+                            <label class="block text-[11px] font-medium text-amber-800 mb-1">ISS Nova Lima (%)</label>
+                            <input type="text" name="mao_obra_iss[]" value="<?= number_format((float)($issPadrao ?? 2.00), 2, ',', '.') ?>" class="os-labor-iss w-full px-2 py-1.5 text-xs border border-amber-200 rounded bg-white">
+                        </div>
+                        <div class="sm:col-span-2">
+                            <label class="block text-[11px] font-medium text-amber-800 mb-1">Federais (%)</label>
+                            <input type="text" name="mao_obra_federal[]" value="<?= number_format((float)($federalPadrao ?? 4.00), 2, ',', '.') ?>" class="os-labor-fed w-full px-2 py-1.5 text-xs border border-amber-200 rounded bg-white">
+                        </div>
+                        <input type="hidden" name="mao_obra_lc116[]" value="14.01" class="os-labor-lc">
+                        <?php if (!empty($isAdmin)): ?>
+                        <div class="sm:col-span-2">
+                            <label class="block text-[11px] font-semibold text-emerald-800 mb-1">Custo Op. (Admin)</label>
+                            <input type="text" name="mao_obra_custo[]" value="0,00" class="os-labor-cost w-full px-2 py-1.5 text-xs border border-emerald-300 rounded bg-emerald-50/40">
+                        </div>
+                        <?php endif; ?>
+                        <div class="sm:col-span-<?= !empty($isAdmin) ? '1' : '3' ?> text-right">
+                            <button type="button" class="btn-remove-os-labor text-red-500 hover:text-red-700 px-2 py-1.5 text-sm" title="Remover serviço">
+                                <i class="fas fa-trash"></i>
+                            </button>
+                        </div>
+                    </div>
                 </div>
+            </div>
+
+            <!-- Toggle de Peças / Hardware -->
+            <div class="p-3.5 rounded-lg bg-purple-50 border border-purple-200">
+                <label class="flex items-center gap-2.5 cursor-pointer select-none">
+                    <input type="checkbox" id="os-usou-pecas" name="usou_pecas" value="1" class="h-5 w-5 rounded text-purple-600 focus:ring-purple-500">
+                    <div>
+                        <span class="block text-sm font-bold text-purple-950">Houve uso de peças / hardware?</span>
+                        <span class="block text-xs text-purple-700">Marque para informar qual hardware foi usado e o preço de cada peça separadamente.</span>
+                    </div>
+                </label>
             </div>
 
             <!-- Área condicional de Peças / Hardware -->
@@ -148,7 +227,7 @@ $selectedClienteId = (int)($selectedClienteId ?? 0);
 
                 <div id="os-parts-container" class="space-y-2.5">
                     <div class="os-part-row grid grid-cols-1 md:grid-cols-12 gap-2.5 p-3 bg-purple-50/50 rounded-lg border border-purple-100 items-end">
-                        <div class="md:col-span-7">
+                        <div class="md:col-span-<?= !empty($isAdmin) ? '5' : '7' ?>">
                             <label class="block text-[11px] font-medium text-gray-600 mb-1">Descrição do Hardware Usado</label>
                             <input type="text" name="peca_descricao[]" placeholder="Ex: SSD NVMe 500GB Kingston / Memória RAM DDR4 8GB / Tela LED 15.6 Full HD" class="w-full px-3 py-2 text-sm border rounded bg-white">
                         </div>
@@ -157,9 +236,15 @@ $selectedClienteId = (int)($selectedClienteId ?? 0);
                             <input type="number" name="peca_quantidade[]" value="1" min="1" class="os-part-qty w-full px-2.5 py-2 text-sm border rounded bg-white">
                         </div>
                         <div class="md:col-span-2">
-                            <label class="block text-[11px] font-medium text-gray-600 mb-1">Preço da Peça (R$)</label>
+                            <label class="block text-[11px] font-medium text-gray-600 mb-1">Preço Venda (R$)</label>
                             <input type="text" name="peca_valor[]" placeholder="250,00" class="os-part-price w-full px-2.5 py-2 text-sm border rounded bg-white font-semibold">
                         </div>
+                        <?php if (!empty($isAdmin)): ?>
+                        <div class="md:col-span-2">
+                            <label class="block text-[11px] font-semibold text-emerald-800 mb-1">Custo Peça (Admin)</label>
+                            <input type="text" name="peca_custo[]" value="0,00" class="os-part-cost w-full px-2.5 py-2 text-sm border border-emerald-300 rounded bg-emerald-50/40">
+                        </div>
+                        <?php endif; ?>
                         <div class="md:col-span-1 text-right">
                             <button type="button" class="btn-remove-os-part text-red-500 hover:text-red-700 px-2 py-2 text-sm" title="Remover peça">
                                 <i class="fas fa-trash"></i>
@@ -175,19 +260,31 @@ $selectedClienteId = (int)($selectedClienteId ?? 0);
             </div>
 
             <!-- Resumo Financeiro ao Vivo -->
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 border-t text-sm">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-<?= !empty($isAdmin) ? '5' : '4' ?> gap-3 pt-3 border-t text-sm">
                 <div class="p-3 rounded-lg bg-blue-50 border border-blue-200">
-                    <span class="block text-xs font-semibold uppercase text-blue-700">Preço da Mão de Obra</span>
-                    <span id="preview-os-labor" class="text-xl font-extrabold text-blue-900">R$ 0,00</span>
+                    <span class="block text-[11px] font-semibold uppercase text-blue-700">Total Mão de Obra</span>
+                    <span id="preview-os-labor" class="text-lg font-extrabold text-blue-900">R$ 0,00</span>
                 </div>
                 <div class="p-3 rounded-lg bg-purple-50 border border-purple-200">
-                    <span class="block text-xs font-semibold uppercase text-purple-700">Preço das Peças / Hardware</span>
-                    <span id="preview-os-parts" class="text-xl font-extrabold text-purple-900">R$ 0,00</span>
+                    <span class="block text-[11px] font-semibold uppercase text-purple-700">Total Peças / Hardware</span>
+                    <span id="preview-os-parts" class="text-lg font-extrabold text-purple-900">R$ 0,00</span>
                 </div>
-                <div class="p-3 rounded-lg bg-emerald-50 border border-emerald-200">
-                    <span class="block text-xs font-semibold uppercase text-emerald-700">Valor Total da OS</span>
-                    <span id="preview-os-total" class="text-xl font-extrabold text-emerald-900">R$ 0,00</span>
+                <div class="p-3 rounded-lg bg-amber-50 border border-amber-200">
+                    <span class="block text-[11px] font-semibold uppercase text-amber-800">Impostos (Nova Lima/MG)</span>
+                    <span id="preview-os-tax" class="text-lg font-extrabold text-amber-900">R$ 0,00</span>
+                    <span id="preview-os-tax-det" class="block text-[10px] text-amber-700">ISS + Federais sobre serviços</span>
                 </div>
+                <div class="p-3 rounded-lg bg-corpBlue-50 border border-corpBlue-200">
+                    <span class="block text-[11px] font-semibold uppercase text-corpBlue-700">Valor Total da OS</span>
+                    <span id="preview-os-total" class="text-lg font-extrabold text-corpBlue-900">R$ 0,00</span>
+                </div>
+                <?php if (!empty($isAdmin)): ?>
+                <div class="p-3 rounded-lg bg-emerald-50 border-2 border-emerald-400">
+                    <span class="block text-[11px] font-bold uppercase text-emerald-800"><i class="fas fa-lock mr-1"></i>Lucro Líquido (Admin)</span>
+                    <span id="preview-os-profit" class="text-lg font-extrabold text-emerald-900">R$ 0,00</span>
+                    <span id="preview-os-margin" class="block text-[10px] text-emerald-700 font-semibold">0,0% margem</span>
+                </div>
+                <?php endif; ?>
             </div>
         </div>
 
@@ -223,10 +320,18 @@ $selectedClienteId = (int)($selectedClienteId ?? 0);
 
 <script>
 (function () {
+    const isAdmin = <?= !empty($isAdmin) ? 'true' : 'false' ?>;
+    const issPadrao = <?= json_encode(number_format((float)($issPadrao ?? 2.00), 2, ',', '.')) ?>;
+    const fedPadrao = <?= json_encode(number_format((float)($federalPadrao ?? 4.00), 2, ',', '.')) ?>;
+    const tributoPecaPct = <?= json_encode((float)($tributoPecaPadrao ?? 4.00)) ?>;
+    const laborCatalog = <?= json_encode($catalogForJs, JSON_UNESCAPED_UNICODE) ?>;
+    const catalogById = {};
+    laborCatalog.forEach((c) => { catalogById[String(c.id)] = c; });
+
+    const laborContainer = document.getElementById('os-labor-container');
     const chkParts = document.getElementById('os-usou-pecas');
     const partsSection = document.getElementById('os-hardware-section');
     const partsContainer = document.getElementById('os-parts-container');
-    const laborInput = document.getElementById('os-valor-mao-obra');
 
     function parseMoney(str) {
         if (!str) return 0;
@@ -239,23 +344,161 @@ $selectedClienteId = (int)($selectedClienteId ?? 0);
     }
 
     function fmtMoney(val) {
-        return 'R$ ' + val.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        return 'R$ ' + Number(val || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     }
 
+    function fmtInput(val) {
+        return Number(val || 0).toFixed(2).replace('.', ',');
+    }
+
+    function catalogOptionsHtml() {
+        let html = '<option value="">— Digitar serviço personalizado —</option>';
+        laborCatalog.forEach((srv) => {
+            const precoFmt = Number(srv.valor_padrao).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            html += `<option value="${srv.id}">[${srv.categoria}] ${srv.nome} — R$ ${precoFmt}</option>`;
+        });
+        return html;
+    }
+
+    function bindCatalogSelect(row) {
+        const sel = row.querySelector('.os-labor-catalog');
+        if (!sel) return;
+        sel.addEventListener('change', () => {
+            const item = catalogById[String(sel.value)];
+            if (!item) return;
+            const fDesc = row.querySelector('.os-labor-desc');
+            const fPrice = row.querySelector('.os-labor-price');
+            const fIss = row.querySelector('.os-labor-iss');
+            const fFed = row.querySelector('.os-labor-fed');
+            const fLc = row.querySelector('.os-labor-lc');
+            if (fDesc) fDesc.value = item.nome;
+            if (fPrice) fPrice.value = fmtInput(item.valor_padrao);
+            if (fIss) fIss.value = fmtInput(item.aliquota_iss);
+            if (fFed) fFed.value = fmtInput(item.aliquota_federal);
+            if (fLc) fLc.value = item.codigo_lc116 || '14.01';
+            <?php if (!empty($isAdmin)): ?>
+            const fCost = row.querySelector('.os-labor-cost');
+            if (fCost && item.custo_operacional !== undefined) {
+                fCost.value = fmtInput(item.custo_operacional);
+            }
+            <?php endif; ?>
+            recalcOsTotals();
+        });
+    }
+
+    laborContainer?.querySelectorAll('.os-labor-row').forEach(bindCatalogSelect);
+
     function recalcOsTotals() {
-        const labor = parseMoney(laborInput?.value || '0');
+        let labor = 0;
+        let laborTax = 0;
+        let laborCost = 0;
+
+        laborContainer?.querySelectorAll('.os-labor-row').forEach((row) => {
+            const qty = Math.max(1, parseInt(row.querySelector('.os-labor-qty')?.value || '1', 10) || 1);
+            const unit = parseMoney(row.querySelector('.os-labor-price')?.value || '0');
+            const iss = parseMoney(row.querySelector('.os-labor-iss')?.value || '0');
+            const fed = parseMoney(row.querySelector('.os-labor-fed')?.value || '0');
+            const sub = qty * unit;
+            labor += sub;
+            laborTax += sub * ((iss + fed) / 100);
+            if (isAdmin) {
+                laborCost += qty * parseMoney(row.querySelector('.os-labor-cost')?.value || '0');
+            }
+        });
+
         let parts = 0;
+        let partsTax = 0;
+        let partsCost = 0;
         if (chkParts?.checked) {
             partsContainer?.querySelectorAll('.os-part-row').forEach((row) => {
                 const qty = Math.max(1, parseInt(row.querySelector('.os-part-qty')?.value || '1', 10) || 1);
                 const unit = parseMoney(row.querySelector('.os-part-price')?.value || '0');
-                parts += qty * unit;
+                const sub = qty * unit;
+                parts += sub;
+                partsTax += sub * (tributoPecaPct / 100);
+                if (isAdmin) {
+                    partsCost += qty * parseMoney(row.querySelector('.os-part-cost')?.value || '0');
+                }
             });
         }
+
+        const total = labor + parts;
+        const totalTax = laborTax + partsTax;
+
         document.getElementById('preview-os-labor').textContent = fmtMoney(labor);
         document.getElementById('preview-os-parts').textContent = fmtMoney(parts);
-        document.getElementById('preview-os-total').textContent = fmtMoney(labor + parts);
+        document.getElementById('preview-os-tax').textContent = fmtMoney(laborTax);
+        document.getElementById('preview-os-tax-det').textContent = partsTax > 0
+            ? 'Serviços: ' + fmtMoney(laborTax) + ' · Peças: ' + fmtMoney(partsTax)
+            : 'ISSQN Nova Lima + Federais sobre serviços';
+        document.getElementById('preview-os-total').textContent = fmtMoney(total);
+
+        if (isAdmin) {
+            const profit = total - totalTax - laborCost - partsCost;
+            const margin = total > 0 ? (profit / total) * 100 : 0;
+            const elProfit = document.getElementById('preview-os-profit');
+            const elMargin = document.getElementById('preview-os-margin');
+            if (elProfit) elProfit.textContent = fmtMoney(profit);
+            if (elMargin) elMargin.textContent = margin.toFixed(1).replace('.', ',') + '% margem líquida';
+        }
     }
+
+    document.getElementById('btn-add-os-labor')?.addEventListener('click', () => {
+        const row = document.createElement('div');
+        row.className = 'os-labor-row p-3.5 bg-blue-50/50 rounded-lg border border-blue-200 space-y-2.5';
+        const adminCostCol = isAdmin ? `
+            <div class="sm:col-span-2">
+                <label class="block text-[11px] font-semibold text-emerald-800 mb-1">Custo Op. (Admin)</label>
+                <input type="text" name="mao_obra_custo[]" value="0,00" class="os-labor-cost w-full px-2 py-1.5 text-xs border border-emerald-300 rounded bg-emerald-50/40">
+            </div>` : '';
+        row.innerHTML = `
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
+                <div class="md:col-span-5">
+                    <label class="block text-[11px] font-semibold text-blue-900 mb-1">Selecionar da Tabela Especialista (opcional)</label>
+                    <select name="mao_obra_catalogo_id[]" class="os-labor-catalog w-full px-2.5 py-2 text-xs border border-blue-200 rounded bg-white">${catalogOptionsHtml()}</select>
+                </div>
+                <div class="md:col-span-7">
+                    <label class="block text-[11px] font-semibold text-gray-700 mb-1">Descrição Individual da Mão de Obra</label>
+                    <input type="text" name="mao_obra_descricao[]" placeholder="Ex: Instalação de SSD + clonagem / Diagnóstico técnico" class="os-labor-desc w-full px-3 py-2 text-sm border rounded bg-white">
+                </div>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-12 gap-2.5 items-end">
+                <div class="sm:col-span-2">
+                    <label class="block text-[11px] font-medium text-gray-600 mb-1">Qtd</label>
+                    <input type="number" name="mao_obra_quantidade[]" value="1" min="1" class="os-labor-qty w-full px-2.5 py-1.5 text-sm border rounded bg-white">
+                </div>
+                <div class="sm:col-span-3">
+                    <label class="block text-[11px] font-semibold text-blue-900 mb-1">Valor Unit. (R$)</label>
+                    <input type="text" name="mao_obra_valor[]" placeholder="160,00" class="os-labor-price w-full px-2.5 py-1.5 text-sm font-bold border border-blue-300 rounded bg-white">
+                </div>
+                <div class="sm:col-span-2">
+                    <label class="block text-[11px] font-medium text-amber-800 mb-1">ISS Nova Lima (%)</label>
+                    <input type="text" name="mao_obra_iss[]" value="${issPadrao}" class="os-labor-iss w-full px-2 py-1.5 text-xs border border-amber-200 rounded bg-white">
+                </div>
+                <div class="sm:col-span-2">
+                    <label class="block text-[11px] font-medium text-amber-800 mb-1">Federais (%)</label>
+                    <input type="text" name="mao_obra_federal[]" value="${fedPadrao}" class="os-labor-fed w-full px-2 py-1.5 text-xs border border-amber-200 rounded bg-white">
+                </div>
+                <input type="hidden" name="mao_obra_lc116[]" value="14.01" class="os-labor-lc">
+                ${adminCostCol}
+                <div class="sm:col-span-${isAdmin ? '1' : '3'} text-right">
+                    <button type="button" class="btn-remove-os-labor text-red-500 hover:text-red-700 px-2 py-1.5 text-sm" title="Remover serviço">
+                        <i class="fas fa-trash"></i>
+                    </button>
+                </div>
+            </div>
+        `;
+        laborContainer.appendChild(row);
+        bindCatalogSelect(row);
+    });
+
+    laborContainer?.addEventListener('click', (e) => {
+        const btn = e.target.closest('.btn-remove-os-labor');
+        if (btn && laborContainer.querySelectorAll('.os-labor-row').length > 1) {
+            btn.closest('.os-labor-row')?.remove();
+            recalcOsTotals();
+        }
+    });
 
     chkParts?.addEventListener('change', () => {
         if (chkParts.checked) {
@@ -269,8 +512,13 @@ $selectedClienteId = (int)($selectedClienteId ?? 0);
     document.getElementById('btn-add-os-part')?.addEventListener('click', () => {
         const row = document.createElement('div');
         row.className = 'os-part-row grid grid-cols-1 md:grid-cols-12 gap-2.5 p-3 bg-purple-50/50 rounded-lg border border-purple-100 items-end';
+        const adminPartCost = isAdmin ? `
+            <div class="md:col-span-2">
+                <label class="block text-[11px] font-semibold text-emerald-800 mb-1">Custo Peça (Admin)</label>
+                <input type="text" name="peca_custo[]" value="0,00" class="os-part-cost w-full px-2.5 py-2 text-sm border border-emerald-300 rounded bg-emerald-50/40">
+            </div>` : '';
         row.innerHTML = `
-            <div class="md:col-span-7">
+            <div class="md:col-span-${isAdmin ? '5' : '7'}">
                 <label class="block text-[11px] font-medium text-gray-600 mb-1">Descrição do Hardware Usado</label>
                 <input type="text" name="peca_descricao[]" placeholder="Ex: Fonte ATX 500W / Bateria Original / Teclado ABNT2" class="w-full px-3 py-2 text-sm border rounded bg-white">
             </div>
@@ -279,9 +527,10 @@ $selectedClienteId = (int)($selectedClienteId ?? 0);
                 <input type="number" name="peca_quantidade[]" value="1" min="1" class="os-part-qty w-full px-2.5 py-2 text-sm border rounded bg-white">
             </div>
             <div class="md:col-span-2">
-                <label class="block text-[11px] font-medium text-gray-600 mb-1">Preço da Peça (R$)</label>
+                <label class="block text-[11px] font-medium text-gray-600 mb-1">Preço Venda (R$)</label>
                 <input type="text" name="peca_valor[]" placeholder="150,00" class="os-part-price w-full px-2.5 py-2 text-sm border rounded bg-white font-semibold">
             </div>
+            ${adminPartCost}
             <div class="md:col-span-1 text-right">
                 <button type="button" class="btn-remove-os-part text-red-500 hover:text-red-700 px-2 py-2 text-sm" title="Remover peça">
                     <i class="fas fa-trash"></i>
@@ -300,7 +549,7 @@ $selectedClienteId = (int)($selectedClienteId ?? 0);
     });
 
     document.addEventListener('input', (e) => {
-        if (e.target.matches('#os-valor-mao-obra, .os-part-qty, .os-part-price')) {
+        if (e.target.matches('.os-labor-qty, .os-labor-price, .os-labor-iss, .os-labor-fed, .os-labor-cost, .os-part-qty, .os-part-price, .os-part-cost')) {
             recalcOsTotals();
         }
     });

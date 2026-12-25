@@ -84,82 +84,359 @@ use app\Helpers\UI;
                 </div>
             </div>
 
-            <!-- Orçamento (Mão de Obra e Peças / Hardware Utilizado) -->
-            <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6 space-y-4">
-                <div class="flex items-center justify-between border-b pb-2">
-                    <h3 class="font-bold text-gray-800">Valores — Mão de Obra e Peças / Hardware Utilizado</h3>
-                    <span class="text-xs px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-800 font-semibold">
-                        Status Orçamento: <?= Security::esc(ucfirst(str_replace('_', ' ', (string)$os['orcamento_status']))) ?>
-                    </span>
+            <?php
+            $laborItems = array_values(array_filter($itens, static fn(array $it): bool => ($it['tipo'] ?? '') === 'mao_obra'));
+            $partItems  = array_values(array_filter($itens, static fn(array $it): bool => ($it['tipo'] ?? '') !== 'mao_obra'));
+            $resFin = $resumoFinanceiro ?? [];
+            $verCatalogForJs = [];
+            if ($isStaff) {
+                foreach (($laborCatalog ?? []) as $catItem) {
+                    $row = [
+                        'id'               => (int)$catItem['id'],
+                        'nome'             => (string)$catItem['nome'],
+                        'categoria'        => (string)$catItem['categoria'],
+                        'valor_padrao'     => (float)$catItem['valor_padrao'],
+                        'aliquota_iss'     => (float)$catItem['aliquota_iss'],
+                        'aliquota_federal' => (float)$catItem['aliquota_federal'],
+                        'codigo_lc116'     => (string)$catItem['codigo_servico_lc116'],
+                    ];
+                    if (!empty($isAdmin)) {
+                        $row['custo_operacional'] = (float)$catItem['custo_operacional'];
+                    }
+                    $verCatalogForJs[] = $row;
+                }
+            }
+            ?>
+
+            <!-- Orçamento (Mão de Obra Separada, Peças / Hardware e Tributos Nova Lima - MG) -->
+            <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-6 space-y-5">
+                <div class="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
+                    <h3 class="font-bold text-gray-800">Orçamento — Mão de Obra (Itens Separados) e Peças / Hardware</h3>
+                    <div class="flex items-center gap-2">
+                        <?php if ($isStaff): ?>
+                            <a href="<?= BASE_URL ?>/m/assistencia-tecnica/servicos" class="text-xs px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold hover:bg-emerald-100">
+                                <i class="fas fa-tags mr-1"></i> Tabela de Serviços
+                            </a>
+                        <?php endif; ?>
+                        <span class="text-xs px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-800 font-semibold">
+                            Orçamento: <?= Security::esc(ucfirst(str_replace('_', ' ', (string)$os['orcamento_status']))) ?>
+                        </span>
+                    </div>
                 </div>
 
-                <div class="overflow-x-auto">
-                    <table class="min-w-full divide-y divide-gray-200 text-sm">
-                        <thead class="bg-gray-50">
-                            <tr>
-                                <th class="px-3 py-2 text-left text-xs font-semibold text-gray-500">Tipo</th>
-                                <th class="px-3 py-2 text-left text-xs font-semibold text-gray-500">Descrição do Serviço / Hardware Usado</th>
-                                <th class="px-3 py-2 text-center text-xs font-semibold text-gray-500">Qtd</th>
-                                <th class="px-3 py-2 text-right text-xs font-semibold text-gray-500">Subtotal</th>
-                                <?php if ($isStaff): ?><th class="px-3 py-2"></th><?php endif; ?>
-                            </tr>
-                        </thead>
-                        <tbody class="divide-y divide-gray-100">
-                            <?php if (empty($itens)): ?>
-                                <tr><td colspan="<?= $isStaff ? 5 : 4 ?>" class="px-3 py-4 text-center text-gray-400">Nenhum item adicionado ao orçamento.</td></tr>
-                            <?php else: ?>
-                                <?php foreach ($itens as $it): ?>
+                <!-- Tabela 1: Mão de Obra (Cada Serviço Separado) -->
+                <div>
+                    <h4 class="text-xs font-bold uppercase text-blue-800 mb-2">
+                        <i class="fas fa-tools mr-1"></i> Mão de Obra Especializada (Serviços Discriminados)
+                    </h4>
+                    <div class="overflow-x-auto border border-blue-100 rounded-lg">
+                        <table class="min-w-full divide-y divide-gray-200 text-sm">
+                            <thead class="bg-blue-50/70">
                                 <tr>
-                                    <td class="px-3 py-2">
-                                        <span class="px-2 py-0.5 rounded-full text-xs font-semibold <?= $it['tipo'] === 'peca' ? 'bg-purple-100 text-purple-800' : 'bg-blue-100 text-blue-800' ?>">
-                                            <?= $it['tipo'] === 'peca' ? 'Peça / Hardware' : 'Mão de Obra' ?>
-                                        </span>
-                                    </td>
-                                    <td class="px-3 py-2 font-medium"><?= Security::esc($it['descricao']) ?></td>
-                                    <td class="px-3 py-2 text-center"><?= (int)$it['quantidade'] ?></td>
-                                    <td class="px-3 py-2 text-right font-semibold"><?= UI::money($it['subtotal']) ?></td>
-                                    <?php if ($isStaff): ?>
-                                    <td class="px-3 py-2 text-right">
-                                        <form action="<?= BASE_URL ?>/m/assistencia-tecnica/removerItem/<?= (int)$it['id'] ?>" method="POST" class="inline">
-                                            <input type="hidden" name="csrf_token" value="<?= Security::esc($csrf_token) ?>">
-                                            <button type="submit" class="text-red-500 hover:text-red-700 text-xs"><i class="fas fa-trash"></i></button>
-                                        </form>
-                                    </td>
-                                    <?php endif; ?>
+                                    <th class="px-3 py-2 text-left text-xs font-semibold text-blue-900">Descrição do Serviço</th>
+                                    <th class="px-3 py-2 text-center text-xs font-semibold text-blue-900">Qtd</th>
+                                    <th class="px-3 py-2 text-right text-xs font-semibold text-blue-900">Unitário</th>
+                                    <th class="px-3 py-2 text-right text-xs font-semibold text-amber-800">Tributo (Nova Lima/MG)</th>
+                                    <th class="px-3 py-2 text-right text-xs font-semibold text-blue-900">Subtotal</th>
+                                    <?php if ($isStaff): ?><th class="px-3 py-2 text-right text-xs font-semibold text-blue-900">Ações</th><?php endif; ?>
                                 </tr>
-                                <?php endforeach; ?>
-                            <?php endif; ?>
-                        </tbody>
-                    </table>
+                            </thead>
+                            <tbody class="divide-y divide-gray-100 bg-white">
+                                <?php if (empty($laborItems)): ?>
+                                    <tr><td colspan="<?= $isStaff ? 6 : 5 ?>" class="px-3 py-4 text-center text-gray-400 text-xs">Nenhum serviço de mão de obra discriminado ainda.</td></tr>
+                                <?php else: ?>
+                                    <?php foreach ($laborItems as $it):
+                                        $aliqIss = isset($it['aliquota_iss']) ? (float)$it['aliquota_iss'] : 2.00;
+                                        $aliqFed = isset($it['aliquota_federal']) ? (float)$it['aliquota_federal'] : 4.00;
+                                        $aliqTot = round($aliqIss + $aliqFed, 2);
+                                        $valImp  = isset($it['valor_imposto']) && (float)$it['valor_imposto'] > 0
+                                            ? (float)$it['valor_imposto']
+                                            : round((float)$it['subtotal'] * ($aliqTot / 100), 2);
+                                    ?>
+                                    <tr>
+                                        <td class="px-3 py-2.5">
+                                            <div class="font-medium text-gray-900"><?= Security::esc($it['descricao']) ?></div>
+                                            <div class="text-[11px] text-gray-500">
+                                                LC 116/2003: <?= Security::esc((string)($it['codigo_servico_lc116'] ?? '14.01')) ?>
+                                                · ISS Nova Lima <?= number_format($aliqIss, 2, ',', '.') ?>% + Fed <?= number_format($aliqFed, 2, ',', '.') ?>%
+                                                <?php if (!empty($isAdmin)): ?>
+                                                    · <span class="text-emerald-700 font-semibold">Custo Op.: <?= UI::money((float)($it['custo_unitario'] ?? 0) * (int)$it['quantidade']) ?></span>
+                                                <?php endif; ?>
+                                            </div>
+                                        </td>
+                                        <td class="px-3 py-2.5 text-center"><?= (int)$it['quantidade'] ?></td>
+                                        <td class="px-3 py-2.5 text-right text-gray-700 whitespace-nowrap"><?= UI::money($it['valor_unitario']) ?></td>
+                                        <td class="px-3 py-2.5 text-right text-xs text-amber-800 whitespace-nowrap">
+                                            <?= UI::money($valImp) ?> <span class="text-[10px]">(<?= number_format($aliqTot, 2, ',', '.') ?>%)</span>
+                                        </td>
+                                        <td class="px-3 py-2.5 text-right font-bold text-gray-900 whitespace-nowrap"><?= UI::money($it['subtotal']) ?></td>
+                                        <?php if ($isStaff): ?>
+                                        <td class="px-3 py-2.5 text-right whitespace-nowrap space-x-1">
+                                            <button type="button" onclick="document.getElementById('edit-item-<?= (int)$it['id'] ?>').classList.toggle('hidden')" class="text-amber-600 hover:text-amber-800 text-xs px-1" title="Editar valor/descrição">
+                                                <i class="fas fa-edit"></i>
+                                            </button>
+                                            <form action="<?= BASE_URL ?>/m/assistencia-tecnica/removerItem/<?= (int)$it['id'] ?>" method="POST" class="inline">
+                                                <input type="hidden" name="csrf_token" value="<?= Security::esc($csrf_token) ?>">
+                                                <button type="submit" class="text-red-500 hover:text-red-700 text-xs px-1" title="Remover"><i class="fas fa-trash"></i></button>
+                                            </form>
+                                        </td>
+                                        <?php endif; ?>
+                                    </tr>
+                                    <?php if ($isStaff): ?>
+                                    <tr id="edit-item-<?= (int)$it['id'] ?>" class="hidden bg-amber-50/60">
+                                        <td colspan="6" class="px-3 py-2.5">
+                                            <form action="<?= BASE_URL ?>/m/assistencia-tecnica/editarItem/<?= (int)$it['id'] ?>" method="POST" class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end text-xs">
+                                                <input type="hidden" name="csrf_token" value="<?= Security::esc($csrf_token) ?>">
+                                                <div class="sm:col-span-4">
+                                                    <label class="block text-[10px] font-semibold text-gray-600">Descrição</label>
+                                                    <input type="text" name="descricao" required value="<?= Security::esc($it['descricao']) ?>" class="w-full px-2 py-1 border rounded bg-white">
+                                                </div>
+                                                <div class="sm:col-span-1">
+                                                    <label class="block text-[10px] font-semibold text-gray-600">Qtd</label>
+                                                    <input type="number" name="quantidade" min="1" value="<?= (int)$it['quantidade'] ?>" class="w-full px-2 py-1 border rounded bg-white">
+                                                </div>
+                                                <div class="sm:col-span-2">
+                                                    <label class="block text-[10px] font-semibold text-gray-600">Valor Unit. (R$)</label>
+                                                    <input type="text" name="valor_unitario" required value="<?= number_format((float)$it['valor_unitario'], 2, ',', '.') ?>" class="w-full px-2 py-1 border rounded bg-white font-semibold">
+                                                </div>
+                                                <div class="sm:col-span-1">
+                                                    <label class="block text-[10px] font-semibold text-amber-800">ISS %</label>
+                                                    <input type="text" name="aliquota_iss" value="<?= number_format($aliqIss, 2, ',', '.') ?>" class="w-full px-2 py-1 border rounded bg-white">
+                                                </div>
+                                                <div class="sm:col-span-1">
+                                                    <label class="block text-[10px] font-semibold text-amber-800">Fed %</label>
+                                                    <input type="text" name="aliquota_federal" value="<?= number_format($aliqFed, 2, ',', '.') ?>" class="w-full px-2 py-1 border rounded bg-white">
+                                                </div>
+                                                <?php if (!empty($isAdmin)): ?>
+                                                <div class="sm:col-span-2">
+                                                    <label class="block text-[10px] font-semibold text-emerald-800">Custo Op. (Admin)</label>
+                                                    <input type="text" name="custo_unitario" value="<?= number_format((float)($it['custo_unitario'] ?? 0), 2, ',', '.') ?>" class="w-full px-2 py-1 border border-emerald-300 rounded bg-white">
+                                                </div>
+                                                <?php endif; ?>
+                                                <div class="sm:col-span-<?= !empty($isAdmin) ? '1' : '3' ?> text-right">
+                                                    <button type="submit" class="bg-amber-600 text-white px-3 py-1 rounded font-semibold hover:bg-amber-700">Salvar</button>
+                                                </div>
+                                            </form>
+                                        </td>
+                                    </tr>
+                                    <?php endif; ?>
+                                    <?php endforeach; ?>
+                                <?php endif; ?>
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
 
+                <!-- Tabela 2: Peças / Hardware Utilizados -->
+                <?php if (!empty($partItems) || !empty($os['usou_pecas'])): ?>
+                <div>
+                    <h4 class="text-xs font-bold uppercase text-purple-800 mb-2">
+                        <i class="fas fa-microchip mr-1"></i> Peças / Hardware Utilizados
+                    </h4>
+                    <div class="overflow-x-auto border border-purple-100 rounded-lg">
+                        <table class="min-w-full divide-y divide-gray-200 text-sm">
+                            <thead class="bg-purple-50/70">
+                                <tr>
+                                    <th class="px-3 py-2 text-left text-xs font-semibold text-purple-900">Descrição da Peça / Hardware</th>
+                                    <th class="px-3 py-2 text-center text-xs font-semibold text-purple-900">Qtd</th>
+                                    <th class="px-3 py-2 text-right text-xs font-semibold text-purple-900">Unitário</th>
+                                    <th class="px-3 py-2 text-right text-xs font-semibold text-purple-900">Subtotal</th>
+                                    <?php if ($isStaff): ?><th class="px-3 py-2 text-right text-xs font-semibold text-purple-900">Ações</th><?php endif; ?>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-gray-100 bg-white">
+                                <?php if (empty($partItems)): ?>
+                                    <tr><td colspan="<?= $isStaff ? 5 : 4 ?>" class="px-3 py-3 text-center text-gray-400 text-xs">Nenhuma peça com valor adicionada.</td></tr>
+                                <?php else: ?>
+                                    <?php foreach ($partItems as $it): ?>
+                                    <tr>
+                                        <td class="px-3 py-2.5 font-medium text-gray-900">
+                                            <?= Security::esc($it['descricao']) ?>
+                                            <?php if (!empty($isAdmin) && (float)($it['custo_unitario'] ?? 0) > 0): ?>
+                                                <div class="text-[11px] text-emerald-700 font-semibold">Custo Peça (Admin): <?= UI::money((float)$it['custo_unitario'] * (int)$it['quantidade']) ?></div>
+                                            <?php endif; ?>
+                                        </td>
+                                        <td class="px-3 py-2.5 text-center"><?= (int)$it['quantidade'] ?></td>
+                                        <td class="px-3 py-2.5 text-right text-gray-700 whitespace-nowrap"><?= UI::money($it['valor_unitario']) ?></td>
+                                        <td class="px-3 py-2.5 text-right font-bold text-gray-900 whitespace-nowrap"><?= UI::money($it['subtotal']) ?></td>
+                                        <?php if ($isStaff): ?>
+                                        <td class="px-3 py-2.5 text-right whitespace-nowrap">
+                                            <form action="<?= BASE_URL ?>/m/assistencia-tecnica/removerItem/<?= (int)$it['id'] ?>" method="POST" class="inline">
+                                                <input type="hidden" name="csrf_token" value="<?= Security::esc($csrf_token) ?>">
+                                                <button type="submit" class="text-red-500 hover:text-red-700 text-xs"><i class="fas fa-trash"></i></button>
+                                            </form>
+                                        </td>
+                                        <?php endif; ?>
+                                    </tr>
+                                    <?php endforeach; ?>
+                                <?php endif; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                <?php endif; ?>
+
+                <!-- Totais da OS -->
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 border-t text-sm">
                     <div class="p-3 rounded-lg bg-blue-50 border border-blue-100">
-                        <span class="block text-xs text-blue-700 font-semibold uppercase">Preço da Mão de Obra</span>
+                        <span class="block text-xs text-blue-700 font-semibold uppercase">Total Mão de Obra</span>
                         <strong class="text-lg text-blue-900"><?= UI::money($os['valor_mao_obra']) ?></strong>
                     </div>
                     <div class="p-3 rounded-lg bg-purple-50 border border-purple-100">
-                        <span class="block text-xs text-purple-700 font-semibold uppercase">Preço das Peças</span>
+                        <span class="block text-xs text-purple-700 font-semibold uppercase">Total Peças / Hardware</span>
                         <strong class="text-lg text-purple-900"><?= UI::money($os['valor_pecas']) ?></strong>
                     </div>
-                    <div class="p-3 rounded-lg bg-emerald-50 border border-emerald-100">
+                    <div class="p-3 rounded-lg bg-emerald-50 border border-emerald-200">
                         <span class="block text-xs text-emerald-700 font-semibold uppercase">Total da OS</span>
                         <strong class="text-lg text-emerald-900"><?= UI::money($os['valor_total']) ?></strong>
                     </div>
                 </div>
 
+                <!-- Transparência Tributária — Município de Nova Lima - MG (Visível para Cliente e Equipe; SEM custo ou lucro) -->
+                <?php if (($resFin['total_mao_obra'] ?? 0) > 0): ?>
+                <div class="p-4 rounded-xl bg-amber-50/80 border border-amber-200 text-xs space-y-1.5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <strong class="text-amber-950 uppercase tracking-wide">
+                            <i class="fas fa-landmark mr-1"></i> Incidência de Impostos sobre Serviços — <?= Security::esc($resFin['municipio'] ?? 'Nova Lima - MG') ?>
+                        </strong>
+                        <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-900 font-semibold">LC 116/2003: <?= Security::esc($resFin['codigos_lc116'] ?? '14.01') ?></span>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                        <div class="bg-white/80 rounded-lg p-2.5 border border-amber-100">
+                            <span class="block text-gray-500">ISSQN Municipal (Nova Lima - MG)</span>
+                            <strong class="text-sm text-amber-950"><?= UI::money($resFin['iss_mao_obra'] ?? 0) ?></strong>
+                            <span class="text-amber-700">(<?= number_format((float)($resFin['aliquota_iss_efetiva'] ?? 2.00), 2, ',', '.') ?>%)</span>
+                        </div>
+                        <div class="bg-white/80 rounded-lg p-2.5 border border-amber-100">
+                            <span class="block text-gray-500">Tributos Federais sobre Serviços</span>
+                            <strong class="text-sm text-amber-950"><?= UI::money($resFin['federal_mao_obra'] ?? 0) ?></strong>
+                            <span class="text-amber-700">(<?= number_format((float)($resFin['aliquota_federal_efetiva'] ?? 4.00), 2, ',', '.') ?>%)</span>
+                        </div>
+                        <div class="bg-white rounded-lg p-2.5 border border-amber-300">
+                            <span class="block text-amber-900 font-semibold">Total Imposto sobre Mão de Obra</span>
+                            <strong class="text-sm text-amber-950"><?= UI::money($resFin['imposto_mao_obra'] ?? 0) ?></strong>
+                            <span class="text-amber-800 font-semibold">(<?= number_format((float)($resFin['aliquota_servico_efetiva'] ?? 6.00), 2, ',', '.') ?>%)</span>
+                        </div>
+                    </div>
+                    <p class="text-[11px] text-amber-800">
+                        Transparência fiscal conforme Lei nº 12.741/2012 (prestação em Nova Lima - MG). Os tributos incidentes já estão incluídos no valor total apresentado acima.
+                    </p>
+                </div>
+                <?php endif; ?>
+
+                <!-- PAINEL EXCLUSIVO ADMINISTRADOR: APURAÇÃO DE LUCRO LÍQUIDO FINAL -->
+                <?php if (!empty($isAdmin)): ?>
+                <div class="p-4 rounded-xl bg-slate-900 text-white border-2 border-emerald-500 space-y-2">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-bold uppercase tracking-wider text-emerald-400">
+                            <i class="fas fa-lock mr-1"></i> Apuração de Lucro Líquido Final — Visível Apenas para Administrador
+                        </span>
+                        <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                            Margem Líquida: <?= number_format((float)($resFin['margem_lucro_pct'] ?? 0), 1, ',', '.') ?>%
+                        </span>
+                    </div>
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1 text-xs">
+                        <div class="bg-slate-800 rounded-lg p-2.5">
+                            <span class="block text-slate-400">Receita Bruta OS</span>
+                            <strong class="text-sm text-white"><?= UI::money($resFin['total_bruto'] ?? 0) ?></strong>
+                        </div>
+                        <div class="bg-slate-800 rounded-lg p-2.5">
+                            <span class="block text-amber-300">(-) Impostos Totais</span>
+                            <strong class="text-sm text-amber-300"><?= UI::money($resFin['imposto_total'] ?? 0) ?></strong>
+                        </div>
+                        <div class="bg-slate-800 rounded-lg p-2.5">
+                            <span class="block text-rose-300">(-) Custos Op. / Peças</span>
+                            <strong class="text-sm text-rose-300"><?= UI::money($resFin['custo_total'] ?? 0) ?></strong>
+                        </div>
+                        <div class="bg-emerald-900/70 rounded-lg p-2.5 border border-emerald-500">
+                            <span class="block text-emerald-300 font-semibold">(=) Lucro Líquido Final</span>
+                            <strong class="text-base text-emerald-300"><?= UI::money($resFin['lucro_liquido'] ?? 0) ?></strong>
+                        </div>
+                    </div>
+                </div>
+                <?php endif; ?>
+
+                <!-- Adicionar Novo Item Separado de Mão de Obra ou Peça -->
                 <?php if ($isStaff): ?>
-                <form action="<?= BASE_URL ?>/m/assistencia-tecnica/adicionarItem/<?= (int)$os['id'] ?>" method="POST" class="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-3 border-t">
+                <form action="<?= BASE_URL ?>/m/assistencia-tecnica/adicionarItem/<?= (int)$os['id'] ?>" method="POST" id="form-add-os-item" class="space-y-2.5 pt-3 border-t">
                     <input type="hidden" name="csrf_token" value="<?= Security::esc($csrf_token) ?>">
-                    <select name="tipo" class="sm:col-span-3 px-2 py-2 text-xs border rounded-lg">
-                        <option value="peca">Peça / Hardware</option>
-                        <option value="mao_obra">Mão de Obra</option>
-                    </select>
-                    <input type="text" name="descricao" required placeholder="Ex: SSD NVMe 500GB Kingston / Memória DDR4 8GB / Formatação" class="sm:col-span-4 px-3 py-2 text-xs border rounded-lg">
-                    <input type="number" name="quantidade" value="1" min="1" class="sm:col-span-1 px-2 py-2 text-xs border rounded-lg">
-                    <input type="text" name="valor_unitario" required placeholder="Preço R$" class="sm:col-span-2 px-2 py-2 text-xs border rounded-lg">
-                    <button type="submit" class="sm:col-span-2 bg-corpBlue-600 text-white px-3 py-2 rounded-lg text-xs font-semibold hover:bg-corpBlue-700">+ Adicionar</button>
+                    <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                        <select name="tipo" id="ver-item-tipo" class="sm:col-span-3 px-2 py-2 text-xs font-semibold border rounded-lg bg-white">
+                            <option value="mao_obra">Mão de Obra (Serviço)</option>
+                            <option value="peca">Peça / Hardware</option>
+                        </select>
+                        <select name="servico_catalogo_id" id="ver-item-catalog" class="sm:col-span-9 px-2 py-2 text-xs border border-blue-200 rounded-lg bg-blue-50/40">
+                            <option value="">— Selecionar serviço da Tabela Especialista (ou digite abaixo) —</option>
+                            <?php foreach ($verCatalogForJs as $srv): ?>
+                                <option value="<?= (int)$srv['id'] ?>">
+                                    [<?= Security::esc($srv['categoria']) ?>] <?= Security::esc($srv['nome']) ?> — R$ <?= number_format($srv['valor_padrao'], 2, ',', '.') ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                        <div class="sm:col-span-<?= !empty($isAdmin) ? '4' : '6' ?>">
+                            <input type="text" id="ver-item-desc" name="descricao" required placeholder="Descrição individual da mão de obra ou peça..." class="w-full px-3 py-2 text-xs border rounded-lg">
+                        </div>
+                        <div class="sm:col-span-1">
+                            <input type="number" name="quantidade" value="1" min="1" title="Quantidade" class="w-full px-2 py-2 text-xs border rounded-lg">
+                        </div>
+                        <div class="sm:col-span-2">
+                            <input type="text" id="ver-item-valor" name="valor_unitario" required placeholder="Preço R$" class="w-full px-2 py-2 text-xs font-semibold border rounded-lg">
+                        </div>
+                        <input type="hidden" id="ver-item-iss" name="aliquota_iss" value="<?= number_format((float)($issPadrao ?? 2.00), 2, ',', '.') ?>">
+                        <input type="hidden" id="ver-item-fed" name="aliquota_federal" value="<?= number_format((float)($federalPadrao ?? 4.00), 2, ',', '.') ?>">
+                        <input type="hidden" id="ver-item-lc" name="codigo_servico_lc116" value="14.01">
+                        <?php if (!empty($isAdmin)): ?>
+                        <div class="sm:col-span-2">
+                            <input type="text" id="ver-item-custo" name="custo_unitario" placeholder="Custo (Admin)" class="w-full px-2 py-2 text-xs border border-emerald-300 rounded-lg bg-emerald-50/40">
+                        </div>
+                        <?php endif; ?>
+                        <div class="sm:col-span-3">
+                            <button type="submit" class="w-full bg-corpBlue-600 text-white px-3 py-2 rounded-lg text-xs font-semibold hover:bg-corpBlue-700">+ Adicionar Item</button>
+                        </div>
+                    </div>
                 </form>
+                <script>
+                (function () {
+                    const isAdmin = <?= !empty($isAdmin) ? 'true' : 'false' ?>;
+                    const catList = <?= json_encode($verCatalogForJs, JSON_UNESCAPED_UNICODE) ?>;
+                    const catMap = {};
+                    catList.forEach((c) => { catMap[String(c.id)] = c; });
+                    const selTipo = document.getElementById('ver-item-tipo');
+                    const selCat = document.getElementById('ver-item-catalog');
+                    const fDesc = document.getElementById('ver-item-desc');
+                    const fVal = document.getElementById('ver-item-valor');
+                    const fIss = document.getElementById('ver-item-iss');
+                    const fFed = document.getElementById('ver-item-fed');
+                    const fLc = document.getElementById('ver-item-lc');
+                    const fCusto = document.getElementById('ver-item-custo');
+
+                    selTipo?.addEventListener('change', () => {
+                        if (selTipo.value === 'peca') {
+                            selCat.classList.add('hidden');
+                            selCat.value = '';
+                        } else {
+                            selCat.classList.remove('hidden');
+                        }
+                    });
+
+                    selCat?.addEventListener('change', () => {
+                        const it = catMap[String(selCat.value)];
+                        if (!it) return;
+                        if (fDesc) fDesc.value = it.nome;
+                        if (fVal) fVal.value = Number(it.valor_padrao).toFixed(2).replace('.', ',');
+                        if (fIss) fIss.value = Number(it.aliquota_iss).toFixed(2).replace('.', ',');
+                        if (fFed) fFed.value = Number(it.aliquota_federal).toFixed(2).replace('.', ',');
+                        if (fLc) fLc.value = it.codigo_lc116 || '14.01';
+                        <?php if (!empty($isAdmin)): ?>
+                        if (fCusto && it.custo_operacional !== undefined) {
+                            fCusto.value = Number(it.custo_operacional).toFixed(2).replace('.', ',');
+                        }
+                        <?php endif; ?>
+                    });
+                })();
+                </script>
                 <?php endif; ?>
             </div>
 
@@ -171,7 +448,7 @@ use app\Helpers\UI;
                 <form action="<?= BASE_URL ?>/m/assistencia-tecnica/atualizarBancada/<?= (int)$os['id'] ?>" method="POST" class="space-y-4">
                     <input type="hidden" name="csrf_token" value="<?= Security::esc($csrf_token) ?>">
 
-                    <div class="grid grid-cols-1 sm:grid-cols-4 gap-4">
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
                         <div>
                             <label class="block text-xs font-semibold text-gray-600 mb-1">Status da Bancada</label>
                             <select name="status" class="w-full px-3 py-2 text-sm border rounded-lg">
@@ -189,17 +466,13 @@ use app\Helpers\UI;
                             </select>
                         </div>
                         <div>
-                            <label class="block text-xs font-semibold text-gray-600 mb-1">Preço da Mão de Obra (R$)</label>
-                            <input type="text" name="valor_mao_obra" value="<?= number_format((float)$os['valor_mao_obra'], 2, ',', '.') ?>" class="w-full px-3 py-2 text-sm font-semibold border border-blue-300 rounded-lg">
-                        </div>
-                        <div>
                             <label class="block text-xs font-semibold text-gray-600 mb-1">Garantia (dias)</label>
                             <input type="number" name="garantia_dias" min="0" value="<?= (int)$os['garantia_dias'] ?>" class="w-full px-3 py-2 text-sm border rounded-lg">
                         </div>
                     </div>
 
                     <div>
-                        <label class="block text-xs font-semibold text-gray-600 mb-1">Descrição do Serviço</label>
+                        <label class="block text-xs font-semibold text-gray-600 mb-1">Resumo Geral do Serviço</label>
                         <input type="text" name="descricao_servico" value="<?= Security::esc($os['descricao_servico'] ?? '') ?>" placeholder="Ex: Manutenção corretiva, formatação, troca de SSD..." class="w-full px-3 py-2 text-sm border rounded-lg">
                     </div>
                     <div>

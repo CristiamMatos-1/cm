@@ -17,7 +17,7 @@ final class SchemaMigrator
 
     public static function ensureIfNeeded(): void
     {
-        if (self::$checkedInProcess || !empty($_SESSION['__schema_v6_0_ready'])) {
+        if (self::$checkedInProcess || !empty($_SESSION['__schema_v6_1_ready'])) {
             return;
         }
         self::$checkedInProcess = true;
@@ -26,7 +26,7 @@ final class SchemaMigrator
             $pdo = Database::connection();
             if (self::isAlreadyMigrated($pdo)) {
                 if (session_status() === PHP_SESSION_ACTIVE) {
-                    $_SESSION['__schema_v6_0_ready'] = true;
+                    $_SESSION['__schema_v6_1_ready'] = true;
                 }
                 return;
             }
@@ -34,10 +34,10 @@ final class SchemaMigrator
             self::migrate($pdo);
 
             if (self::isAlreadyMigrated($pdo) && session_status() === PHP_SESSION_ACTIVE) {
-                $_SESSION['__schema_v6_0_ready'] = true;
+                $_SESSION['__schema_v6_1_ready'] = true;
             }
         } catch (Throwable $e) {
-            error_log('[SchemaMigrator] Aviso ao verificar/migrar schema v6.0: ' . $e->getMessage());
+            error_log('[SchemaMigrator] Aviso ao verificar/migrar schema v6.1: ' . $e->getMessage());
         }
     }
 
@@ -46,7 +46,7 @@ final class SchemaMigrator
         $requiredTables = [
             'avulso_services', 'budgets', 'budget_items', 'projetos_software', 'financeiro_contabil', 'financeiro_config',
             'mkt_projetos', 'mkt_plataformas', 'mkt_documento_revisoes', 'mkt_etapas', 'mkt_comentarios', 'mkt_anexos', 'mkt_aprovacoes_log',
-            'os_ordens', 'os_fotos', 'os_orcamento_itens', 'os_aprovacoes_log',
+            'os_ordens', 'os_fotos', 'os_orcamento_itens', 'os_aprovacoes_log', 'os_mao_obra_catalogo',
             'mp_configuracoes', 'mp_config_auditoria', 'mp_pagamentos', 'mp_webhook_logs', 'notificacoes_log',
             'catalogo_itens', 'vendas', 'venda_itens', 'mensagens_automaticas_config', 'ticket_historico',
             'rede_catalogo_itens', 'rede_catalogo_kits_itens', 'rede_projetos_os', 'rede_orcamento_itens',
@@ -96,7 +96,10 @@ final class SchemaMigrator
             && self::columnExists($pdo, 'mkt_aprovacoes_log', 'autorizador_nome')
             && self::columnExists($pdo, 'os_ordens', 'descricao_servico')
             && self::columnExists($pdo, 'os_ordens', 'usou_pecas')
-            && self::columnExists($pdo, 'os_ordens', 'asset_id');
+            && self::columnExists($pdo, 'os_ordens', 'asset_id')
+            && self::columnExists($pdo, 'os_ordens', 'lucro_liquido')
+            && self::columnExists($pdo, 'os_orcamento_itens', 'aliquota_imposto')
+            && self::columnExists($pdo, 'os_orcamento_itens', 'custo_unitario');
     }
 
     public static function migrate(?PDO $pdo = null): array
@@ -1177,6 +1180,55 @@ final class SchemaMigrator
             if (!self::tableExists($pdo, $name)) {
                 if (self::createTableResilient($pdo, $name, $ddl)) {
                     $applied[] = "CREATE TABLE {$name}";
+                }
+            }
+        }
+
+        // 6. Módulo v6.1 — Assistência Técnica: Catálogo de Mão de Obra Especializada & Tributação Nova Lima - MG (100% aditivo)
+        if (!self::tableExists($pdo, 'os_mao_obra_catalogo')) {
+            $ddlCatalogoOs = "
+                CREATE TABLE IF NOT EXISTS `os_mao_obra_catalogo` (
+                    `id` INT(11) NOT NULL AUTO_INCREMENT,
+                    `nome` VARCHAR(180) NOT NULL,
+                    `categoria` VARCHAR(80) NOT NULL DEFAULT 'Manutenção Geral',
+                    `descricao_tecnica` TEXT NULL,
+                    `valor_padrao` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+                    `custo_operacional` DECIMAL(10, 2) NOT NULL DEFAULT 0.00,
+                    `aliquota_iss` DECIMAL(5, 2) NOT NULL DEFAULT 2.00,
+                    `aliquota_federal` DECIMAL(5, 2) NOT NULL DEFAULT 4.00,
+                    `codigo_servico_lc116` VARCHAR(20) NOT NULL DEFAULT '14.01',
+                    `ativo` TINYINT(1) NOT NULL DEFAULT 1,
+                    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    PRIMARY KEY (`id`),
+                    KEY `idx_os_mo_cat_ativo` (`ativo`, `categoria`, `nome`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ";
+            if (self::createTableResilient($pdo, 'os_mao_obra_catalogo', $ddlCatalogoOs)) {
+                $applied[] = 'CREATE TABLE os_mao_obra_catalogo';
+            }
+        }
+
+        $osAdditiveCols = [
+            ['os_orcamento_itens', 'servico_catalogo_id', "INT(11) NULL AFTER `tipo`"],
+            ['os_orcamento_itens', 'custo_unitario', "DECIMAL(10, 2) NOT NULL DEFAULT 0.00 AFTER `valor_unitario`"],
+            ['os_orcamento_itens', 'aliquota_iss', "DECIMAL(5, 2) NOT NULL DEFAULT 2.00 AFTER `subtotal`"],
+            ['os_orcamento_itens', 'aliquota_federal', "DECIMAL(5, 2) NOT NULL DEFAULT 4.00 AFTER `aliquota_iss`"],
+            ['os_orcamento_itens', 'aliquota_imposto', "DECIMAL(5, 2) NOT NULL DEFAULT 6.00 AFTER `aliquota_federal`"],
+            ['os_orcamento_itens', 'valor_imposto', "DECIMAL(10, 2) NOT NULL DEFAULT 0.00 AFTER `aliquota_imposto`"],
+            ['os_orcamento_itens', 'codigo_servico_lc116', "VARCHAR(20) NULL DEFAULT '14.01' AFTER `valor_imposto`"],
+            ['os_ordens', 'valor_impostos', "DECIMAL(10, 2) NOT NULL DEFAULT 0.00 AFTER `valor_total`"],
+            ['os_ordens', 'valor_custo_total', "DECIMAL(10, 2) NOT NULL DEFAULT 0.00 AFTER `valor_impostos`"],
+            ['os_ordens', 'lucro_liquido', "DECIMAL(10, 2) NOT NULL DEFAULT 0.00 AFTER `valor_custo_total`"],
+        ];
+
+        foreach ($osAdditiveCols as [$tbl, $col, $def]) {
+            if (self::tableExists($pdo, $tbl) && !self::columnExists($pdo, $tbl, $col)) {
+                try {
+                    $pdo->exec("ALTER TABLE `{$tbl}` ADD COLUMN `{$col}` {$def}");
+                    $applied[] = "ADD COLUMN {$tbl}.{$col}";
+                } catch (Throwable $e) {
+                    error_log("[SchemaMigrator] ADD COLUMN {$tbl}.{$col}: " . $e->getMessage());
                 }
             }
         }

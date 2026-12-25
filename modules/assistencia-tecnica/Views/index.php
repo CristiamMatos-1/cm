@@ -20,9 +20,14 @@ $badgeColors = [
         <p class="text-sm text-gray-500">Controle de bancada para notebooks e desktops, orçamentos e relatórios técnicos.</p>
     </div>
     <?php if ($isStaff): ?>
-        <a href="<?= BASE_URL ?>/m/assistencia-tecnica/nova" class="inline-flex items-center bg-corpBlue-600 text-white px-4 py-2 rounded-lg shadow hover:bg-corpBlue-700 text-sm font-medium">
-            <i class="fas fa-plus mr-2"></i> Abrir Nova OS
-        </a>
+        <div class="flex flex-wrap gap-2">
+            <a href="<?= BASE_URL ?>/m/assistencia-tecnica/servicos" class="inline-flex items-center bg-emerald-600 text-white px-4 py-2 rounded-lg shadow hover:bg-emerald-700 text-sm font-medium">
+                <i class="fas fa-tags mr-2"></i> Tabela de Mão de Obra &amp; Preços
+            </a>
+            <a href="<?= BASE_URL ?>/m/assistencia-tecnica/nova" class="inline-flex items-center bg-corpBlue-600 text-white px-4 py-2 rounded-lg shadow hover:bg-corpBlue-700 text-sm font-medium">
+                <i class="fas fa-plus mr-2"></i> Abrir Nova OS
+            </a>
+        </div>
     <?php endif; ?>
 </div>
 

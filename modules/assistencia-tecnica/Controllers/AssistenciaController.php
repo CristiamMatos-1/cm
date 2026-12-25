@@ -8,8 +8,10 @@ use app\Helpers\Security;
 use Config\AuthMiddleware;
 use Config\Env;
 use Config\ModuleController;
+use Config\SchemaMigrator;
 use Config\StorageGuard;
 use Modules\AssistenciaTecnica\Repositories\OrdemServicoRepository;
+use Modules\AssistenciaTecnica\Services\LaborPricingService;
 use Modules\AssistenciaTecnica\Services\OrdemServicoService;
 use Modules\AssistenciaTecnica\Services\RelatorioPdfService;
 
@@ -18,13 +20,16 @@ class AssistenciaController extends ModuleController
     private OrdemServicoRepository $repo;
     private OrdemServicoService $service;
     private RelatorioPdfService $pdfService;
+    private LaborPricingService $pricingService;
 
     public function __construct()
     {
         $this->moduleDir = dirname(__DIR__);
+        SchemaMigrator::ensureIfNeeded();
         $this->repo = new OrdemServicoRepository();
         $this->service = new OrdemServicoService($this->repo);
         $this->pdfService = new RelatorioPdfService();
+        $this->pricingService = new LaborPricingService();
     }
 
     public function index(): void
@@ -45,9 +50,132 @@ class AssistenciaController extends ModuleController
             'title'        => 'Assistência Técnica (Ordens de Serviço)',
             'ordens'       => $ordens,
             'isStaff'      => $isStaff,
+            'isAdmin'      => AuthMiddleware::isAdmin(),
             'statusLabels' => OrdemServicoService::STATUSES,
             'statusFilter' => $statusFilter,
         ]);
+    }
+
+    /**
+     * Catálogo de Mão de Obra Especializada (Nova Lima - MG) — edição de preços e cadastro com sugestão de mercado.
+     * ATENÇÃO: Custo operacional e Lucro Líquido final só são exibidos quando $isAdmin === true!
+     */
+    public function servicos(): void
+    {
+        AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN, AuthMiddleware::ROLE_TECNICO]);
+
+        $busca = Security::sanitizeInput($_GET['q'] ?? '');
+        $editId = (int)($_GET['editar'] ?? 0);
+        $editing = $editId > 0 ? $this->repo->findLaborCatalogById($editId) : null;
+
+        $this->renderModuleView('servicos', [
+            'title'         => 'Tabela de Mão de Obra Especializada — Nova Lima / MG',
+            'servicos'      => $this->repo->listLaborCatalog(false, $busca),
+            'busca'         => $busca,
+            'editing'       => $editing,
+            'isAdmin'       => AuthMiddleware::isAdmin(),
+            'categorias'    => LaborPricingService::CATEGORIAS,
+            'codigosLc116'  => LaborPricingService::CODIGOS_LC116,
+            'issPadrao'     => LaborPricingService::ISS_NOVA_LIMA_PADRAO,
+            'federalPadrao' => LaborPricingService::FEDERAL_SERVICO_PADRAO,
+        ]);
+    }
+
+    public function salvarServico(): void
+    {
+        AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN, AuthMiddleware::ROLE_TECNICO]);
+        $this->requirePost();
+
+        $isAdmin = AuthMiddleware::isAdmin();
+        $id = (int)($_POST['id'] ?? 0);
+        $nome = Security::sanitizeInput($_POST['nome'] ?? '');
+        $categoria = Security::sanitizeInput($_POST['categoria'] ?? 'Manutenção Geral');
+        $descricao = Security::sanitizeInput($_POST['descricao_tecnica'] ?? '');
+        $valorPadrao = max(0.0, Security::parseMoney($_POST['valor_padrao'] ?? '0'));
+        $aliqIss = max(0.0, min(5.0, Security::parseMoney($_POST['aliquota_iss'] ?? (string)LaborPricingService::ISS_NOVA_LIMA_PADRAO)));
+        $aliqFed = max(0.0, min(35.0, Security::parseMoney($_POST['aliquota_federal'] ?? (string)LaborPricingService::FEDERAL_SERVICO_PADRAO)));
+        $codigoLc = Security::sanitizeInput($_POST['codigo_servico_lc116'] ?? '14.01');
+        if (!isset(LaborPricingService::CODIGOS_LC116[$codigoLc])) {
+            $codigoLc = '14.01';
+        }
+
+        if ($nome === '' || $valorPadrao <= 0) {
+            $this->flash('error', 'Informe o nome do serviço de mão de obra e um preço válido maior que zero.');
+            $this->redirect('/m/assistencia-tecnica/servicos' . ($id > 0 ? '?editar=' . $id : ''));
+        }
+
+        if ($isAdmin) {
+            $custo = max(0.0, Security::parseMoney($_POST['custo_operacional'] ?? '0'));
+        } else {
+            // Técnico não altera custo operacional interno: preserva valor existente ou usa estimativa de mercado
+            $existente = $id > 0 ? $this->repo->findLaborCatalogById($id) : null;
+            if ($existente) {
+                $custo = (float)$existente['custo_operacional'];
+            } else {
+                $sug = $this->pricingService->sugerirPrecoServico($nome, $descricao, $categoria, $aliqIss, $aliqFed);
+                $custo = (float)$sug['custo_sugerido'];
+            }
+        }
+
+        $ativo = $id > 0 ? (!empty($_POST['ativo']) ? 1 : 0) : 1;
+
+        $this->repo->saveLaborCatalogItem([
+            'nome'                 => $nome,
+            'categoria'            => $categoria,
+            'descricao_tecnica'    => $descricao,
+            'valor_padrao'         => $valorPadrao,
+            'custo_operacional'    => $custo,
+            'aliquota_iss'         => $aliqIss,
+            'aliquota_federal'     => $aliqFed,
+            'codigo_servico_lc116' => $codigoLc,
+            'ativo'                => $ativo,
+        ], $id > 0 ? $id : null);
+
+        $this->flash('success', $id > 0 ? 'Serviço de mão de obra atualizado com sucesso!' : 'Novo serviço de mão de obra cadastrado com sucesso!');
+        $this->redirect('/m/assistencia-tecnica/servicos');
+    }
+
+    public function toggleServico(string $id): void
+    {
+        AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN]);
+        $this->requirePost();
+
+        $this->repo->toggleLaborCatalogItem((int)$id);
+        $this->flash('success', 'Status do serviço atualizado no catálogo.');
+        $this->redirect('/m/assistencia-tecnica/servicos');
+    }
+
+    /**
+     * Analisa um serviço digitado e retorna sugestão de preço de mercado (Nova Lima / BH - MG)
+     * e incidência de impostos. Lucro líquido e custo só são enviados para Administradores!
+     */
+    public function sugerirPrecoServico(): void
+    {
+        AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN, AuthMiddleware::ROLE_TECNICO]);
+
+        $src = $_SERVER['REQUEST_METHOD'] === 'POST' ? $_POST : $_GET;
+        $nome = Security::sanitizeInput((string)($src['nome'] ?? ''));
+        $descricao = Security::sanitizeInput((string)($src['descricao'] ?? ''));
+        $categoria = Security::sanitizeInput((string)($src['categoria'] ?? ''));
+
+        $iss = isset($src['aliquota_iss']) && trim((string)$src['aliquota_iss']) !== ''
+            ? Security::parseMoney((string)$src['aliquota_iss'])
+            : null;
+        $fed = isset($src['aliquota_federal']) && trim((string)$src['aliquota_federal']) !== ''
+            ? Security::parseMoney((string)$src['aliquota_federal'])
+            : null;
+        $isAdmin = AuthMiddleware::isAdmin();
+        $custo = ($isAdmin && isset($src['custo_operacional']) && trim((string)$src['custo_operacional']) !== '')
+            ? Security::parseMoney((string)$src['custo_operacional'])
+            : null;
+
+        $resultado = $this->pricingService->sugerirPrecoServico($nome, $descricao, $categoria, $iss, $fed, $custo);
+
+        if (!$isAdmin) {
+            unset($resultado['custo_sugerido'], $resultado['lucro_liquido'], $resultado['margem_lucro_pct']);
+        }
+
+        $this->json(['ok' => true, 'is_admin' => $isAdmin, 'sugestao' => $resultado]);
     }
 
     public function ativosCliente(string $clienteId): void
@@ -66,6 +194,12 @@ class AssistenciaController extends ModuleController
             'tecnicos'          => $this->repo->getTechnicians(),
             'checklistItems'    => OrdemServicoService::CHECKLIST_ITEMS,
             'selectedClienteId' => (int)($_GET['cliente_id'] ?? 0),
+            'laborCatalog'      => $this->repo->listLaborCatalog(true),
+            'isAdmin'           => AuthMiddleware::isAdmin(),
+            'codigosLc116'      => LaborPricingService::CODIGOS_LC116,
+            'issPadrao'         => LaborPricingService::ISS_NOVA_LIMA_PADRAO,
+            'federalPadrao'     => LaborPricingService::FEDERAL_SERVICO_PADRAO,
+            'tributoPecaPadrao' => LaborPricingService::TRIBUTO_PECA_PADRAO,
         ]);
     }
 
@@ -74,10 +208,58 @@ class AssistenciaController extends ModuleController
         AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN, AuthMiddleware::ROLE_TECNICO]);
         $this->requirePost();
 
+        $isAdmin = AuthMiddleware::isAdmin();
+
         $checklist = [];
         $postedChecklist = $_POST['checklist'] ?? [];
         foreach (OrdemServicoService::CHECKLIST_ITEMS as $key => $label) {
             $checklist[$key] = is_array($postedChecklist) && in_array($key, $postedChecklist, true);
+        }
+
+        // Itens separados de Mão de Obra
+        $laborItems = [];
+        $moDescs = $_POST['mao_obra_descricao'] ?? [];
+        $moCatIds = $_POST['mao_obra_catalogo_id'] ?? [];
+        $moQtds = $_POST['mao_obra_quantidade'] ?? [];
+        $moValores = $_POST['mao_obra_valor'] ?? [];
+        $moCustos = $_POST['mao_obra_custo'] ?? [];
+        $moIss = $_POST['mao_obra_iss'] ?? [];
+        $moFed = $_POST['mao_obra_federal'] ?? [];
+        $moLc = $_POST['mao_obra_lc116'] ?? [];
+
+        if (is_array($moDescs)) {
+            foreach ($moDescs as $idx => $desc) {
+                $cleanDesc = Security::sanitizeInput((string)$desc);
+                $catId = !empty($moCatIds[$idx]) ? (int)$moCatIds[$idx] : null;
+                $qtd = max(1, (int)($moQtds[$idx] ?? 1));
+                $val = max(0.0, Security::parseMoney((string)($moValores[$idx] ?? '0')));
+                if ($cleanDesc === '' && !$catId) {
+                    continue;
+                }
+                if ($val <= 0 && $catId) {
+                    $catRow = $this->repo->findLaborCatalogById($catId);
+                    if ($catRow) {
+                        $val = (float)$catRow['valor_padrao'];
+                    }
+                }
+                if ($val <= 0) {
+                    continue;
+                }
+                $custo = null;
+                if ($isAdmin && isset($moCustos[$idx]) && trim((string)$moCustos[$idx]) !== '') {
+                    $custo = max(0.0, Security::parseMoney((string)$moCustos[$idx]));
+                }
+                $laborItems[] = [
+                    'servico_catalogo_id'  => $catId,
+                    'descricao'            => $cleanDesc,
+                    'quantidade'           => $qtd,
+                    'valor_unitario'       => $val,
+                    'custo_unitario'       => $custo,
+                    'aliquota_iss'         => isset($moIss[$idx]) && trim((string)$moIss[$idx]) !== '' ? Security::parseMoney((string)$moIss[$idx]) : LaborPricingService::ISS_NOVA_LIMA_PADRAO,
+                    'aliquota_federal'     => isset($moFed[$idx]) && trim((string)$moFed[$idx]) !== '' ? Security::parseMoney((string)$moFed[$idx]) : LaborPricingService::FEDERAL_SERVICO_PADRAO,
+                    'codigo_servico_lc116' => Security::sanitizeInput((string)($moLc[$idx] ?? '14.01')) ?: '14.01',
+                ];
+            }
         }
 
         $usouPecas = !empty($_POST['usou_pecas']);
@@ -85,17 +267,20 @@ class AssistenciaController extends ModuleController
         $pecaDescs = $_POST['peca_descricao'] ?? [];
         $pecaQtds = $_POST['peca_quantidade'] ?? [];
         $pecaValores = $_POST['peca_valor'] ?? [];
+        $pecaCustos = $_POST['peca_custo'] ?? [];
 
         if ($usouPecas && is_array($pecaDescs)) {
             foreach ($pecaDescs as $idx => $desc) {
                 $cleanDesc = Security::sanitizeInput((string)$desc);
                 $qtd = max(1, (int)($pecaQtds[$idx] ?? 1));
-                $val = max(0.0, Security::parseMoney($pecaValores[$idx] ?? '0'));
+                $val = max(0.0, Security::parseMoney((string)($pecaValores[$idx] ?? '0')));
+                $custoPeca = ($isAdmin && isset($pecaCustos[$idx])) ? max(0.0, Security::parseMoney((string)$pecaCustos[$idx])) : 0.0;
                 if ($cleanDesc !== '') {
                     $hardwareItems[] = [
                         'descricao'      => $cleanDesc,
                         'quantidade'     => $qtd,
                         'valor_unitario' => $val,
+                        'custo_unitario' => $custoPeca,
                     ];
                 }
             }
@@ -125,7 +310,7 @@ class AssistenciaController extends ModuleController
             $this->redirect('/m/assistencia-tecnica/nova');
         }
 
-        $res = $this->service->openOrder($dados, $_FILES['fotos'] ?? [], (int)AuthMiddleware::userId(), $hardwareItems);
+        $res = $this->service->openOrder($dados, $_FILES['fotos'] ?? [], (int)AuthMiddleware::userId(), $hardwareItems, $laborItems);
         $osNova = $this->repo->findById((int)$res['id']);
         if ($osNova) {
             $linkOs = Env::appUrl('m/assistencia-tecnica/aprovar/' . rawurlencode((string)$osNova['token_aprovacao']));
@@ -171,18 +356,40 @@ class AssistenciaController extends ModuleController
         }
         AuthMiddleware::assertClientOwnership((int)$os['cliente_id']);
 
+        $itens = $this->repo->getBudgetItems((int)$os['id']);
+        $isStaff = !AuthMiddleware::isCliente();
+        $isAdmin = AuthMiddleware::isAdmin();
+        $resumoFinanceiro = $this->pricingService->calcularResumoFinanceiroOs($itens);
+
+        // Blindagem RBAC: nunca passa chaves de custo/lucro para a view quando não for Administrador
+        if (!$isAdmin) {
+            unset(
+                $resumoFinanceiro['custo_mao_obra'],
+                $resumoFinanceiro['custo_pecas'],
+                $resumoFinanceiro['custo_total'],
+                $resumoFinanceiro['lucro_liquido'],
+                $resumoFinanceiro['margem_lucro_pct']
+            );
+        }
+
         $this->renderModuleView('ver', [
-            'title'          => 'OS ' . $os['codigo_os'],
-            'os'             => $os,
-            'checklist'      => json_decode((string)($os['checklist_entrada'] ?? '{}'), true) ?: [],
-            'checklistItems' => OrdemServicoService::CHECKLIST_ITEMS,
-            'itens'          => $this->repo->getBudgetItems((int)$os['id']),
-            'fotos'          => $this->repo->getPhotos((int)$os['id']),
-            'logs'           => $this->repo->getApprovalLogs((int)$os['id']),
-            'tecnicos'       => AuthMiddleware::isCliente() ? [] : $this->repo->getTechnicians(),
-            'statusLabels'   => OrdemServicoService::STATUSES,
-            'isStaff'        => !AuthMiddleware::isCliente(),
-            'approvalLink'   => Env::appUrl('m/assistencia-tecnica/aprovar/' . rawurlencode($os['token_aprovacao'])),
+            'title'            => 'OS ' . $os['codigo_os'],
+            'os'               => $os,
+            'checklist'        => json_decode((string)($os['checklist_entrada'] ?? '{}'), true) ?: [],
+            'checklistItems'   => OrdemServicoService::CHECKLIST_ITEMS,
+            'itens'            => $itens,
+            'resumoFinanceiro' => $resumoFinanceiro,
+            'laborCatalog'     => $isStaff ? $this->repo->listLaborCatalog(true) : [],
+            'codigosLc116'     => LaborPricingService::CODIGOS_LC116,
+            'issPadrao'        => LaborPricingService::ISS_NOVA_LIMA_PADRAO,
+            'federalPadrao'    => LaborPricingService::FEDERAL_SERVICO_PADRAO,
+            'fotos'            => $this->repo->getPhotos((int)$os['id']),
+            'logs'             => $this->repo->getApprovalLogs((int)$os['id']),
+            'tecnicos'         => $isStaff ? $this->repo->getTechnicians() : [],
+            'statusLabels'     => OrdemServicoService::STATUSES,
+            'isStaff'          => $isStaff,
+            'isAdmin'          => $isAdmin,
+            'approvalLink'     => Env::appUrl('m/assistencia-tecnica/aprovar/' . rawurlencode($os['token_aprovacao'])),
         ]);
     }
 
@@ -249,20 +456,59 @@ class AssistenciaController extends ModuleController
         AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN, AuthMiddleware::ROLE_TECNICO]);
         $this->requirePost();
 
+        $isAdmin = AuthMiddleware::isAdmin();
+        $tipo = (string)($_POST['tipo'] ?? 'mao_obra');
+        $meta = [
+            'servico_catalogo_id'  => !empty($_POST['servico_catalogo_id']) ? (int)$_POST['servico_catalogo_id'] : null,
+            'aliquota_iss'         => isset($_POST['aliquota_iss']) && trim((string)$_POST['aliquota_iss']) !== '' ? Security::parseMoney((string)$_POST['aliquota_iss']) : null,
+            'aliquota_federal'     => isset($_POST['aliquota_federal']) && trim((string)$_POST['aliquota_federal']) !== '' ? Security::parseMoney((string)$_POST['aliquota_federal']) : null,
+            'codigo_servico_lc116' => Security::sanitizeInput((string)($_POST['codigo_servico_lc116'] ?? '')),
+        ];
+        if ($isAdmin && isset($_POST['custo_unitario']) && trim((string)$_POST['custo_unitario']) !== '') {
+            $meta['custo_unitario'] = max(0.0, Security::parseMoney((string)$_POST['custo_unitario']));
+        }
+
         try {
             $this->service->addItem(
                 (int)$id,
-                (string)($_POST['tipo'] ?? 'peca'),
+                $tipo,
                 Security::sanitizeInput($_POST['descricao'] ?? ''),
                 (int)($_POST['quantidade'] ?? 1),
-                Security::parseMoney($_POST['valor_unitario'] ?? '0')
+                Security::parseMoney($_POST['valor_unitario'] ?? '0'),
+                $meta
             );
-            $this->flash('success', 'Item adicionado ao orçamento da OS.');
+            $this->flash('success', $tipo === 'mao_obra' ? 'Serviço de mão de obra adicionado à OS!' : 'Peça / hardware adicionado à OS!');
         } catch (\Throwable $e) {
             $this->flash('error', $e->getMessage());
         }
 
         $this->redirect('/m/assistencia-tecnica/ver/' . (int)$id);
+    }
+
+    public function editarItem(string $itemId): void
+    {
+        AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN, AuthMiddleware::ROLE_TECNICO]);
+        $this->requirePost();
+
+        $isAdmin = AuthMiddleware::isAdmin();
+        $payload = [
+            'descricao'      => Security::sanitizeInput((string)($_POST['descricao'] ?? '')),
+            'quantidade'     => max(1, (int)($_POST['quantidade'] ?? 1)),
+            'valor_unitario' => max(0.0, Security::parseMoney((string)($_POST['valor_unitario'] ?? '0'))),
+        ];
+        if (isset($_POST['aliquota_iss']) && trim((string)$_POST['aliquota_iss']) !== '') {
+            $payload['aliquota_iss'] = Security::parseMoney((string)$_POST['aliquota_iss']);
+        }
+        if (isset($_POST['aliquota_federal']) && trim((string)$_POST['aliquota_federal']) !== '') {
+            $payload['aliquota_federal'] = Security::parseMoney((string)$_POST['aliquota_federal']);
+        }
+        if ($isAdmin && isset($_POST['custo_unitario']) && trim((string)$_POST['custo_unitario']) !== '') {
+            $payload['custo_unitario'] = max(0.0, Security::parseMoney((string)$_POST['custo_unitario']));
+        }
+
+        $ordemId = $this->service->updateItem((int)$itemId, $payload);
+        $this->flash($ordemId ? 'success' : 'error', $ordemId ? 'Item atualizado e totais/impostos recalculados.' : 'Item não encontrado.');
+        $this->redirect($ordemId ? '/m/assistencia-tecnica/ver/' . $ordemId : '/m/assistencia-tecnica');
     }
 
     public function removerItem(string $itemId): void
@@ -313,14 +559,26 @@ class AssistenciaController extends ModuleController
 
     /**
      * Página pública segura de aprovação/recusa do orçamento da OS.
+     * Exibe itens de mão de obra separados, peças e incidência tributária de Nova Lima - MG (NUNCA custo ou lucro).
      */
     public function aprovar(string $token): void
     {
         $os = $this->repo->findByToken($token);
+        $itens = $os ? $this->repo->getBudgetItems((int)$os['id']) : [];
+        $resumo = $this->pricingService->calcularResumoFinanceiroOs($itens);
+        unset(
+            $resumo['custo_mao_obra'],
+            $resumo['custo_pecas'],
+            $resumo['custo_total'],
+            $resumo['lucro_liquido'],
+            $resumo['margem_lucro_pct']
+        );
+
         $this->renderModuleView('aprovar_publico', [
-            'os'           => $os,
-            'itens'        => $os ? $this->repo->getBudgetItems((int)$os['id']) : [],
-            'statusLabels' => OrdemServicoService::STATUSES,
+            'os'               => $os,
+            'itens'            => $itens,
+            'resumoFinanceiro' => $resumo,
+            'statusLabels'     => OrdemServicoService::STATUSES,
         ], false);
     }
 
