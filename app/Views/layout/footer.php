@@ -3,6 +3,9 @@
 
     <div id="toast-container" class="fixed top-4 right-4 left-4 sm:left-auto sm:w-96 z-[100] space-y-2 pointer-events-none" aria-live="polite"></div>
 
+    <script>window.BASE_URL = <?= \app\Helpers\Security::jsonForScript(BASE_URL) ?>;</script>
+    <script src="<?= BASE_URL ?>/assets/js/cnpj-autofill.js"></script>
+
     <?php if (\Config\AuthMiddleware::isAdmin()): ?>
         <?php require_once APP_PATH . '/Views/partials/modal_novo_cliente.php'; ?>
     <?php endif; ?>

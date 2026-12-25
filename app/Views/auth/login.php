@@ -110,10 +110,11 @@ $oldTipo = ($old['tipo_pessoa'] ?? 'PF') === 'PJ' ? 'PJ' : 'PF';
                 <!-- Dados Principais e Fiscais -->
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
-                        <label id="lbl-doc" class="block text-xs font-semibold text-gray-700 mb-1"><?= $oldTipo === 'PJ' ? 'CNPJ *' : 'CPF *' ?></label>
+                        <label id="lbl-doc" class="block text-xs font-semibold text-gray-700 mb-1"><?= $oldTipo === 'PJ' ? 'CNPJ *' : 'CPF *' ?> <span class="font-normal text-[11px] text-corpBlue-600">(CNPJ preenche automático)</span></label>
                         <input type="text" id="reg_cpf_cnpj" name="reg_cpf_cnpj" required value="<?= htmlspecialchars((string)($old['cpf_cnpj'] ?? ''), ENT_QUOTES, 'UTF-8') ?>"
                             class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-corpBlue-500 outline-none"
-                            placeholder="000.000.000-00" oninput="maskCpfCnpjOnly(this)">
+                            placeholder="000.000.000-00">
+                        <p id="reg_cnpj_status" class="hidden"></p>
                     </div>
 
                     <div>
@@ -280,12 +281,12 @@ $oldTipo = ($old['tipo_pessoa'] ?? 'PF') === 'PJ' ? 'PJ' : 'PF';
             const docInput = document.getElementById('reg_cpf_cnpj');
             if (tipo === 'PJ') {
                 pjFields.forEach(el => el.classList.remove('hidden'));
-                lblDoc.textContent = 'CNPJ *';
+                lblDoc.innerHTML = 'CNPJ * <span class="font-normal text-[11px] text-corpBlue-600">(CNPJ preenche automático)</span>';
                 lblNome.textContent = 'Razão Social *';
                 docInput.placeholder = '00.000.000/0000-00';
             } else {
                 pjFields.forEach(el => el.classList.add('hidden'));
-                lblDoc.textContent = 'CPF *';
+                lblDoc.innerHTML = 'CPF * <span class="font-normal text-[11px] text-corpBlue-600">(CNPJ preenche automático)</span>';
                 lblNome.textContent = 'Nome Completo *';
                 docInput.placeholder = '000.000.000-00';
             }
@@ -341,6 +342,43 @@ $oldTipo = ($old['tipo_pessoa'] ?? 'PF') === 'PJ' ? 'PJ' : 'PF';
                 statusEl.textContent = '';
             }
         }
+    </script>
+    <script src="<?= BASE_URL ?>/assets/js/cnpj-autofill.js"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            if (window.DevSolutioCnpj) {
+                window.DevSolutioCnpj.attach('#reg_cpf_cnpj', {
+                    baseUrl: '<?= BASE_URL ?>',
+                    root: document.getElementById('form-register'),
+                    statusEl: '#reg_cnpj_status',
+                    cnpjOnly: false,
+                    overwrite: true,
+                    onBeforeFill: function () {
+                        const pjRadio = document.querySelector('#form-register input[name="reg_tipo_pessoa"][value="PJ"]');
+                        if (pjRadio && !pjRadio.checked) {
+                            pjRadio.checked = true;
+                        }
+                        toggleTipoPessoa('PJ');
+                    },
+                    fields: {
+                        razao_social: 'input[name="reg_nome"]',
+                        nome_fantasia: 'input[name="reg_nome_fantasia"]',
+                        responsavel_nome: 'input[name="reg_responsavel_nome"]',
+                        regime_tributario: 'select[name="reg_regime_tributario"]',
+                        inscricao_estadual: '#reg_ie',
+                        email: 'input[name="reg_email"]',
+                        telefone: 'input[name="reg_telefone"]',
+                        cep: '#reg_cep',
+                        logradouro: '#reg_logradouro',
+                        numero: '#reg_numero',
+                        complemento: 'input[name="reg_complemento"]',
+                        bairro: '#reg_bairro',
+                        cidade: '#reg_cidade',
+                        estado: '#reg_estado'
+                    }
+                });
+            }
+        });
     </script>
 </body>
 </html>

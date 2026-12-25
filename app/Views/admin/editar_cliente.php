@@ -46,8 +46,16 @@ $ativo = !isset($cliente['ativo']) || (int)$cliente['ativo'] === 1;
                 </div>
 
                 <div>
-                    <label class="block text-xs font-semibold text-gray-700 mb-1">CPF/CNPJ (Leitura)</label>
-                    <input type="text" value="<?= htmlspecialchars((string)($cliente['cpf_cnpj'] ?? '')) ?>" readonly class="w-full px-3 py-2 border border-gray-200 bg-gray-50 text-gray-500 rounded-lg font-mono text-sm">
+                    <div class="flex items-center justify-between mb-1">
+                        <label class="block text-xs font-semibold text-gray-700">CPF/CNPJ (Leitura)</label>
+                        <?php if (strlen(preg_replace('/\D+/', '', (string)($cliente['cpf_cnpj'] ?? ''))) === 14): ?>
+                            <button type="button" id="btn-sync-cnpj-edit" onclick="window.atualizarDadosCnpjEdit()" class="text-[11px] font-bold text-corpBlue-600 hover:text-corpBlue-800 hover:underline cursor-pointer">
+                                <i class="fas fa-sync-alt mr-0.5"></i> Buscar dados do CNPJ
+                            </button>
+                        <?php endif; ?>
+                    </div>
+                    <input type="text" id="edit_cliente_cpf_cnpj" value="<?= htmlspecialchars((string)($cliente['cpf_cnpj'] ?? '')) ?>" readonly class="w-full px-3 py-2 border border-gray-200 bg-gray-50 text-gray-500 rounded-lg font-mono text-sm">
+                    <p id="edit_cnpj_status" class="hidden"></p>
                 </div>
 
                 <div>
@@ -330,6 +338,65 @@ function buscarCep(cep) {
             }).catch(() => {});
     }
 }
+
+window.atualizarDadosCnpjEdit = async function() {
+    if (!window.DevSolutioCnpj) return;
+    const input = document.getElementById('edit_cliente_cpf_cnpj');
+    const statusEl = document.getElementById('edit_cnpj_status');
+    const btn = document.getElementById('btn-sync-cnpj-edit');
+    if (!input || !statusEl) return;
+
+    const form = input.closest('form');
+    if (btn) btn.disabled = true;
+    statusEl.className = 'text-xs text-blue-600 mt-1 flex items-center gap-1 font-medium';
+    statusEl.innerHTML = '<i class="fas fa-spinner fa-spin"></i> <span>Consultando CNPJ na Receita Federal...</span>';
+
+    const res = await window.DevSolutioCnpj.lookup(input.value, '<?= BASE_URL ?>');
+    if (btn) btn.disabled = false;
+
+    if (!res.success || !res.data) {
+        statusEl.className = 'text-xs text-red-600 mt-1 flex items-center gap-1 font-medium';
+        statusEl.innerHTML = '<i class="fas fa-times-circle"></i> <span>' + String(res.message || 'Erro ao consultar CNPJ.').replace(/</g, '&lt;') + '</span>';
+        return;
+    }
+
+    const d = res.data;
+    const map = {
+        razao_social: 'input[name="nome"]',
+        nome_fantasia: 'input[name="nome_fantasia"]',
+        responsavel_nome: 'input[name="responsavel_nome"]',
+        regime_tributario: 'select[name="regime_tributario"]',
+        inscricao_estadual: 'input[name="inscricao_estadual"]',
+        email: 'input[name="email"]',
+        telefone: 'input[name="telefone"]',
+        cep: '#cep',
+        logradouro: '#logradouro',
+        numero: 'input[name="numero"]',
+        complemento: 'input[name="complemento"]',
+        bairro: '#bairro',
+        cidade: '#cidade',
+        estado: '#estado'
+    };
+    Object.keys(map).forEach(function(k) {
+        if (!d[k]) return;
+        const el = form.querySelector(map[k]);
+        if (!el || el.disabled) return;
+        if (el.tagName === 'SELECT') {
+            for (const opt of el.options) {
+                if (opt.value.toLowerCase() === String(d[k]).toLowerCase()) {
+                    el.value = opt.value;
+                    break;
+                }
+            }
+        } else {
+            el.value = d[k];
+        }
+    });
+
+    const sit = d.situacao_cadastral ? (' (Situação: ' + d.situacao_cadastral + ')') : '';
+    statusEl.className = 'text-xs text-emerald-700 mt-1 flex items-center gap-1 font-medium';
+    statusEl.innerHTML = '<i class="fas fa-check-circle"></i> <span>Dados preenchidos pela Receita' + sit + '. Clique em Salvar Alterações.</span>';
+};
 </script>
 
 <?php require_once APP_PATH . '/Views/layout/footer.php'; ?>

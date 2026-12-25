@@ -385,6 +385,48 @@ class AuthController extends Controller {
         ]);
     }
 
+    /**
+     * Endpoint JSON para preenchimento automático de dados cadastrais por CNPJ.
+     * Acessível no autocadastro (/auth) e em todos os formulários internos do sistema.
+     */
+    public function consultarCnpj($cnpj = '') {
+        header('Content-Type: application/json; charset=UTF-8');
+        header('X-Content-Type-Options: nosniff');
+
+        // Rate limit simples por sessão (máx. 30 consultas por minuto)
+        $now = time();
+        $hits = array_values(array_filter(
+            (array)($_SESSION['_cnpj_lookup_hits'] ?? []),
+            static fn($ts) => is_int($ts) && ($now - $ts) < 60
+        ));
+        if (count($hits) >= 30) {
+            http_response_code(429);
+            echo json_encode([
+                'success' => false,
+                'message' => 'Muitas consultas de CNPJ em sequência. Aguarde alguns segundos.',
+            ], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+        $hits[] = $now;
+        $_SESSION['_cnpj_lookup_hits'] = $hits;
+
+        $cnpjInput = trim((string)$cnpj);
+        if ($cnpjInput === '') {
+            $cnpjInput = trim((string)($_GET['cnpj'] ?? ''));
+        }
+
+        $service = new \app\Services\CnpjLookupService();
+        $res = $service->consultar($cnpjInput);
+
+        http_response_code($res['status']);
+        echo json_encode([
+            'success' => $res['ok'],
+            'message' => $res['message'],
+            'data'    => $res['data'] ?? null,
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
     private function redirectDashboard($type) {
         switch ($type) {
             case 'superadmin':

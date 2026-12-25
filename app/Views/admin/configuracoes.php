@@ -16,26 +16,27 @@
             <h3 class="font-bold text-gray-800"><i class="fas fa-building mr-2 text-corpBlue-500"></i> Dados da Minha Empresa</h3>
         </div>
         <div class="p-6">
-            <form action="<?= BASE_URL ?>/admin/salvarEmpresa" method="POST" enctype="multipart/form-data">
+            <form id="form-minha-empresa" action="<?= BASE_URL ?>/admin/salvarEmpresa" method="POST" enctype="multipart/form-data">
                 <input type="hidden" name="csrf_token" value="<?= $csrf_token ?? '' ?>">
                 
-                <div class="mb-4">
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Razão Social</label>
-                    <input type="text" name="razao_social" value="<?= htmlspecialchars($empresa['razao_social'] ?? '') ?>" required class="w-full px-4 py-2 border border-gray-300 rounded focus:ring-2 focus:ring-corpBlue-500 outline-none">
-                </div>
-                <div class="grid grid-cols-2 gap-4 mb-4">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
                     <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">CNPJ</label>
-                        <input type="text" name="cnpj" value="<?= htmlspecialchars($empresa['cnpj'] ?? '') ?>" required class="w-full px-4 py-2 border border-gray-300 rounded focus:ring-2 focus:ring-corpBlue-500 outline-none">
+                        <label class="block text-sm font-medium text-gray-700 mb-1">CNPJ <span class="text-xs font-normal text-corpBlue-600">(preenche automático)</span></label>
+                        <input type="text" id="emp_cnpj" name="cnpj" value="<?= htmlspecialchars($empresa['cnpj'] ?? '') ?>" required placeholder="00.000.000/0001-00" class="w-full px-4 py-2 border border-gray-300 rounded focus:ring-2 focus:ring-corpBlue-500 outline-none">
+                        <p id="emp_cnpj_status" class="hidden"></p>
                     </div>
                     <div>
                         <label class="block text-sm font-medium text-gray-700 mb-1">Tipo</label>
-                        <select name="matriz_filial" class="w-full px-4 py-2 border border-gray-300 rounded focus:ring-2 focus:ring-corpBlue-500 outline-none">
+                        <select id="emp_matriz_filial" name="matriz_filial" class="w-full px-4 py-2 border border-gray-300 rounded focus:ring-2 focus:ring-corpBlue-500 outline-none">
                             <option value="matriz" <?= ($empresa['matriz_filial'] ?? '') === 'matriz' ? 'selected' : '' ?>>Matriz</option>
                             <option value="filial" <?= ($empresa['matriz_filial'] ?? '') === 'filial' ? 'selected' : '' ?>>Filial</option>
                             <option value="parceira" <?= ($empresa['matriz_filial'] ?? '') === 'parceira' ? 'selected' : '' ?>>Parceira</option>
                         </select>
                     </div>
+                </div>
+                <div class="mb-4">
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Razão Social</label>
+                    <input type="text" id="emp_razao_social" name="razao_social" value="<?= htmlspecialchars($empresa['razao_social'] ?? '') ?>" required class="w-full px-4 py-2 border border-gray-300 rounded focus:ring-2 focus:ring-corpBlue-500 outline-none">
                 </div>
                 <div class="mb-4">
                     <label class="block text-sm font-medium text-gray-700 mb-1">Logo (JPG ou PNG, até 5 MB)</label>
@@ -52,21 +53,22 @@
             <h3 class="font-bold text-gray-800"><i class="fas fa-truck mr-2 text-green-500"></i> Cadastrar Fornecedor</h3>
         </div>
         <div class="p-6">
-            <form action="<?= BASE_URL ?>/admin/salvarFornecedor" method="POST">
+            <form id="form-novo-fornecedor" action="<?= BASE_URL ?>/admin/salvarFornecedor" method="POST">
                 <input type="hidden" name="csrf_token" value="<?= $csrf_token ?? '' ?>">
                 
                 <div class="grid grid-cols-2 gap-4 mb-4">
-                    <div class="col-span-2">
-                        <label class="block text-sm font-medium text-gray-700 mb-1">Nome do Fornecedor</label>
-                        <input type="text" name="nome" required class="w-full px-4 py-2 border border-gray-300 rounded focus:ring-2 focus:ring-green-500 outline-none">
-                    </div>
                     <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">CNPJ</label>
-                        <input type="text" name="cnpj" class="w-full px-4 py-2 border border-gray-300 rounded focus:ring-2 focus:ring-green-500 outline-none">
+                        <label class="block text-sm font-medium text-gray-700 mb-1">CNPJ <span class="text-xs font-normal text-green-600">(preenche automático)</span></label>
+                        <input type="text" id="forn_cnpj" name="cnpj" placeholder="00.000.000/0001-00" class="w-full px-4 py-2 border border-gray-300 rounded focus:ring-2 focus:ring-green-500 outline-none">
+                        <p id="forn_cnpj_status" class="hidden"></p>
                     </div>
                     <div>
                         <label class="block text-sm font-medium text-gray-700 mb-1">Telefone</label>
-                        <input type="text" name="telefone" class="w-full px-4 py-2 border border-gray-300 rounded focus:ring-2 focus:ring-green-500 outline-none">
+                        <input type="text" id="forn_telefone" name="telefone" class="w-full px-4 py-2 border border-gray-300 rounded focus:ring-2 focus:ring-green-500 outline-none">
+                    </div>
+                    <div class="col-span-2">
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Nome do Fornecedor</label>
+                        <input type="text" id="forn_nome" name="nome" required class="w-full px-4 py-2 border border-gray-300 rounded focus:ring-2 focus:ring-green-500 outline-none">
                     </div>
                 </div>
                 <button type="submit" class="bg-green-600 text-white py-2 px-4 rounded hover:bg-green-700 text-sm font-medium">Adicionar Fornecedor</button>
@@ -228,5 +230,35 @@
         </table>
     </div>
 </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    if (!window.DevSolutioCnpj) return;
+
+    window.DevSolutioCnpj.attach('#emp_cnpj', {
+        baseUrl: '<?= BASE_URL ?>',
+        root: document.getElementById('form-minha-empresa'),
+        statusEl: '#emp_cnpj_status',
+        cnpjOnly: true,
+        overwrite: true,
+        fields: {
+            razao_social: '#emp_razao_social',
+            matriz_filial: '#emp_matriz_filial'
+        }
+    });
+
+    window.DevSolutioCnpj.attach('#forn_cnpj', {
+        baseUrl: '<?= BASE_URL ?>',
+        root: document.getElementById('form-novo-fornecedor'),
+        statusEl: '#forn_cnpj_status',
+        cnpjOnly: true,
+        overwrite: true,
+        fields: {
+            razao_social: '#forn_nome',
+            telefone: '#forn_telefone'
+        }
+    });
+});
+</script>
 
 <?php require_once APP_PATH . '/Views/layout/footer.php'; ?>

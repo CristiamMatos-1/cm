@@ -30,8 +30,9 @@ $quickClientCsrf = \app\Helpers\Security::generateCsrfToken();
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
                 <div>
-                    <label id="qc-lbl-doc" class="block font-semibold text-gray-700 mb-1">CPF *</label>
-                    <input type="text" name="cpf_cnpj" id="qc_cpf_cnpj" required class="w-full px-3 py-2 border border-gray-300 rounded-lg" placeholder="000.000.000-00">
+                    <label id="qc-lbl-doc" class="block font-semibold text-gray-700 mb-1">CPF * <span class="font-normal text-[11px] text-corpBlue-600">(CNPJ preenche automaticamente)</span></label>
+                    <input type="text" name="cpf_cnpj" id="qc_cpf_cnpj" required class="w-full px-3 py-2 border border-gray-300 rounded-lg" placeholder="000.000.000-00 ou 00.000.000/0001-00">
+                    <p id="qc_cnpj_status" class="hidden"></p>
                 </div>
                 <div>
                     <label id="qc-lbl-nome" class="block font-semibold text-gray-700 mb-1">Nome Completo *</label>
@@ -144,9 +145,42 @@ $quickClientCsrf = \app\Helpers\Security::generateCsrfToken();
         document.querySelectorAll('#quick-client-form .qc-pj').forEach(el => {
             el.classList.toggle('hidden', tipo !== 'PJ');
         });
-        document.getElementById('qc-lbl-doc').textContent = tipo === 'PJ' ? 'CNPJ *' : 'CPF *';
+        document.getElementById('qc-lbl-doc').innerHTML = (tipo === 'PJ' ? 'CNPJ *' : 'CPF *') + ' <span class="font-normal text-[11px] text-corpBlue-600">(CNPJ preenche automaticamente)</span>';
         document.getElementById('qc-lbl-nome').textContent = tipo === 'PJ' ? 'Razão Social *' : 'Nome Completo *';
     };
+
+    if (window.DevSolutioCnpj) {
+        window.DevSolutioCnpj.attach('#qc_cpf_cnpj', {
+            baseUrl: '<?= BASE_URL ?>',
+            root: document.getElementById('quick-client-form'),
+            statusEl: '#qc_cnpj_status',
+            cnpjOnly: false,
+            overwrite: true,
+            onBeforeFill: function() {
+                const pjRadio = document.querySelector('#quick-client-form input[name="tipo_pessoa"][value="PJ"]');
+                if (pjRadio && !pjRadio.checked) {
+                    pjRadio.checked = true;
+                }
+                window.toggleQuickClientTipo('PJ');
+            },
+            fields: {
+                razao_social: 'input[name="nome"]',
+                nome_fantasia: 'input[name="nome_fantasia"]',
+                responsavel_nome: 'input[name="responsavel_nome"]',
+                regime_tributario: 'select[name="regime_tributario"]',
+                inscricao_estadual: 'input[name="inscricao_estadual"]',
+                email: 'input[name="email"]',
+                telefone: 'input[name="telefone"]',
+                cep: '#qc_cep',
+                logradouro: '#qc_logradouro',
+                numero: 'input[name="numero"]',
+                complemento: 'input[name="complemento"]',
+                bairro: '#qc_bairro',
+                cidade: '#qc_cidade',
+                estado: '#qc_estado'
+            }
+        });
+    }
 
     window.buscarCepQuickClient = async function(cep) {
         const digits = (cep || '').replace(/\D/g, '');
@@ -196,6 +230,8 @@ $quickClientCsrf = \app\Helpers\Security::generateCsrfToken();
                     sel.dispatchEvent(new Event('change'));
                 }
                 form.reset();
+                const st = document.getElementById('qc_cnpj_status');
+                if (st) st.className = 'hidden';
                 window.closeQuickClientModal();
             } catch (err) {
                 alertEl.className = 'p-3 rounded-lg text-xs font-medium bg-red-50 border border-red-200 text-red-700';
