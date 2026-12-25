@@ -233,6 +233,10 @@ final class DocumentSearchService
             'SELECT * FROM projetos_software WHERE cliente_id = :cid ORDER BY created_at DESC, id DESC',
             [':cid' => $cid]
         );
+        $estruturaRede = $this->safeFetchAll(
+            'SELECT * FROM rede_projetos_os WHERE cliente_id = :cid ORDER BY created_at DESC, id DESC',
+            [':cid' => $cid]
+        );
         $patrimonio = $this->safeFetchAll(
             'SELECT a.*, s.nome AS fornecedor_nome FROM assets a LEFT JOIN suppliers s ON s.id = a.fornecedor_id WHERE a.cliente_id = :cid ORDER BY a.created_at DESC, a.id DESC',
             [':cid' => $cid]
@@ -274,6 +278,7 @@ final class DocumentSearchService
             + count($ordensServico)
             + count($marketing)
             + count($projetosSoftware)
+            + count($estruturaRede)
             + count($patrimonio)
             + count($recebiveis);
 
@@ -293,6 +298,7 @@ final class DocumentSearchService
             'ordens_servico'         => $ordensServico,
             'marketing'              => $marketing,
             'projetos_software'      => $projetosSoftware,
+            'estrutura_rede'         => $estruturaRede,
             'patrimonio'             => $patrimonio,
             'lancamentos_contabeis'  => $lancamentosContabeis,
             'notificacoes'           => $notificacoes,
@@ -307,6 +313,7 @@ final class DocumentSearchService
                 'ordens_servico'       => count($ordensServico),
                 'marketing'            => count($marketing),
                 'projetos_software'    => count($projetosSoftware),
+                'estrutura_rede'       => count($estruturaRede),
                 'patrimonio'           => count($patrimonio),
                 'recebiveis_abertos'   => (int)($recebiveisResumo['qtd_pendente'] ?? 0),
                 'valor_em_aberto'      => (float)($recebiveisResumo['total_pendente'] ?? 0),

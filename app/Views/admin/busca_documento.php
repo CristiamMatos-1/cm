@@ -590,11 +590,30 @@ $statusBadge = static function (?string $st): string {
                         <?php endif; ?>
                     </div>
 
-                    <!-- 5. ENGENHARIA DE SOFTWARE & MARKETING DIGITAL -->
+                    <!-- 5. ENGENHARIA DE SOFTWARE, MARKETING DIGITAL & ESTRUTURA DE REDE -->
                     <div class="dossie-section space-y-4" data-section="projetos">
                         <h3 class="text-sm font-bold text-gray-800 uppercase tracking-wide flex items-center gap-2">
-                            <i class="fas fa-rocket text-orange-600"></i> Engenharia de Software (<?= count($d['projetos_software']) ?>) e Marketing Digital (<?= count($d['marketing']) ?>)
+                            <i class="fas fa-rocket text-orange-600"></i> Engenharia de Software (<?= count($d['projetos_software']) ?>), Marketing (<?= count($d['marketing']) ?>) e Estrutura de Rede (<?= count($d['estrutura_rede'] ?? []) ?>)
                         </h3>
+
+                        <?php if (!empty($d['estrutura_rede'])): ?>
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                <?php foreach ($d['estrutura_rede'] as $rede): ?>
+                                    <div class="p-3.5 rounded-xl border border-indigo-200 bg-indigo-50/50 flex items-center justify-between gap-3">
+                                        <div class="min-w-0">
+                                            <p class="text-sm font-bold text-gray-900 truncate">
+                                                <i class="fas fa-network-wired text-indigo-600 mr-1"></i><?= Security::esc($rede['codigo_projeto'] . ' — ' . $rede['titulo']) ?>
+                                            </p>
+                                            <p class="text-xs text-gray-600 mt-0.5">Total: <strong><?= $fmtMoney($rede['total_geral'] ?? 0) ?></strong> • <?= Security::esc($rede['status'] ?? '') ?></p>
+                                        </div>
+                                        <div class="flex items-center gap-2 shrink-0 text-xs">
+                                            <a href="<?= BASE_URL ?>/m/estrutura-rede/racks/<?= (int)$rede['id'] ?>" class="text-indigo-700 hover:underline font-bold">Racks</a>
+                                            <a href="<?= BASE_URL ?>/m/estrutura-rede/ver/<?= (int)$rede['id'] ?>" class="text-corpBlue-600 hover:underline font-semibold">Abrir</a>
+                                        </div>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                        <?php endif; ?>
 
                         <?php if (!empty($d['projetos_software'])): ?>
                             <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -630,8 +649,8 @@ $statusBadge = static function (?string $st): string {
                             </div>
                         <?php endif; ?>
 
-                        <?php if (empty($d['projetos_software']) && empty($d['marketing'])): ?>
-                            <p class="text-xs text-gray-400 italic">Nenhum projeto de software ou marketing digital vinculado.</p>
+                        <?php if (empty($d['projetos_software']) && empty($d['marketing']) && empty($d['estrutura_rede'])): ?>
+                            <p class="text-xs text-gray-400 italic">Nenhum projeto de software, marketing ou estrutura de rede vinculado.</p>
                         <?php endif; ?>
                     </div>
 

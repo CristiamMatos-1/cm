@@ -19,6 +19,7 @@ final class ModuleRegistry
             'pagamentos'          => \Modules\Pagamentos\Controllers\PagamentosController::class,
             'agente-notificacoes' => \Modules\AgenteNotificacoes\Controllers\AgenteController::class,
             'vendas'              => \Modules\Vendas\Controllers\VendasController::class,
+            'estrutura-rede'      => \Modules\EstruturaRede\Controllers\EstruturaRedeController::class,
         ];
     }
 
@@ -48,6 +49,7 @@ final class ModuleRegistry
                 $menu[] = ['href' => '/m/assistencia-tecnica', 'icon' => 'fa-laptop-medical', 'label' => 'Ordens de Serviço', 'section' => 'Atendimento', 'match' => ['/m/assistencia-tecnica']];
             }
             if (AuthMiddleware::hasClientPermission('ver_projetos')) {
+                $menu[] = ['href' => '/m/estrutura-rede', 'icon' => 'fa-network-wired', 'label' => 'Estrutura de Rede', 'section' => 'Projetos & Serviços', 'match' => ['/m/estrutura-rede']];
                 $menu[] = ['href' => '/m/marketing', 'icon' => 'fa-bullhorn', 'label' => 'Marketing Digital', 'section' => 'Projetos & Serviços', 'match' => ['/m/marketing']];
                 $menu[] = ['href' => '/client/projetos', 'icon' => 'fa-code', 'label' => 'Eng. de Software', 'section' => 'Projetos & Serviços', 'match' => ['/client/projetos']];
             }
@@ -70,6 +72,7 @@ final class ModuleRegistry
             $menu = [
                 ['href' => '/tech', 'icon' => 'fa-home', 'label' => 'Início', 'section' => 'Principal', 'match' => ['/tech', '/tech/index']],
                 ['href' => '/admin/chamados', 'icon' => 'fa-headset', 'label' => 'Chamados ITSM', 'section' => 'Operação', 'match' => ['/admin/chamados', '/admin/novochamado', '/admin/editarchamado']],
+                ['href' => '/m/estrutura-rede', 'icon' => 'fa-network-wired', 'label' => 'Estrutura de Rede', 'section' => 'Operação', 'match' => ['/m/estrutura-rede']],
                 ['href' => '/m/assistencia-tecnica', 'icon' => 'fa-laptop-medical', 'label' => 'Assistência Técnica', 'section' => 'Operação', 'match' => ['/m/assistencia-tecnica']],
                 ['href' => '/tech/chamados', 'icon' => 'fa-list', 'label' => 'Minha Fila Técnica', 'section' => 'Operação', 'match' => ['/tech/chamados', '/tech/chamadoview']],
             ];
@@ -99,6 +102,7 @@ final class ModuleRegistry
             $menu = [
                 ['href' => '/admin/dashboard', 'icon' => 'fa-chart-pie', 'label' => 'Dashboard', 'section' => 'Principal', 'match' => ['/admin', '/admin/index', '/admin/dashboard', '/dashboard']],
                 ['href' => '/admin/buscarDocumento', 'icon' => 'fa-search', 'label' => 'Consulta CPF / CNPJ', 'section' => 'Principal', 'match' => ['/admin/buscardocumento']],
+                ['href' => '/m/estrutura-rede', 'icon' => 'fa-network-wired', 'label' => 'Estrutura de Rede', 'section' => 'Módulos', 'match' => ['/m/estrutura-rede']],
                 ['href' => '/m/marketing', 'icon' => 'fa-bullhorn', 'label' => 'Marketing Digital', 'section' => 'Módulos', 'match' => ['/m/marketing']],
                 ['href' => '/m/assistencia-tecnica', 'icon' => 'fa-laptop-medical', 'label' => 'Assistência Técnica', 'section' => 'Módulos', 'match' => ['/m/assistencia-tecnica']],
                 ['href' => '/m/vendas', 'icon' => 'fa-shopping-cart', 'label' => 'Vendas & Catálogo', 'section' => 'Módulos', 'match' => ['/m/vendas']],

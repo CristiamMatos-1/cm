@@ -17,7 +17,7 @@ final class SchemaMigrator
 
     public static function ensureIfNeeded(): void
     {
-        if (self::$checkedInProcess || !empty($_SESSION['__schema_v5_3_ready'])) {
+        if (self::$checkedInProcess || !empty($_SESSION['__schema_v6_0_ready'])) {
             return;
         }
         self::$checkedInProcess = true;
@@ -26,7 +26,7 @@ final class SchemaMigrator
             $pdo = Database::connection();
             if (self::isAlreadyMigrated($pdo)) {
                 if (session_status() === PHP_SESSION_ACTIVE) {
-                    $_SESSION['__schema_v5_3_ready'] = true;
+                    $_SESSION['__schema_v6_0_ready'] = true;
                 }
                 return;
             }
@@ -34,10 +34,10 @@ final class SchemaMigrator
             self::migrate($pdo);
 
             if (self::isAlreadyMigrated($pdo) && session_status() === PHP_SESSION_ACTIVE) {
-                $_SESSION['__schema_v5_3_ready'] = true;
+                $_SESSION['__schema_v6_0_ready'] = true;
             }
         } catch (Throwable $e) {
-            error_log('[SchemaMigrator] Aviso ao verificar/migrar schema v5.3: ' . $e->getMessage());
+            error_log('[SchemaMigrator] Aviso ao verificar/migrar schema v6.0: ' . $e->getMessage());
         }
     }
 
@@ -49,6 +49,9 @@ final class SchemaMigrator
             'os_ordens', 'os_fotos', 'os_orcamento_itens', 'os_aprovacoes_log',
             'mp_configuracoes', 'mp_config_auditoria', 'mp_pagamentos', 'mp_webhook_logs', 'notificacoes_log',
             'catalogo_itens', 'vendas', 'venda_itens', 'mensagens_automaticas_config', 'ticket_historico',
+            'rede_catalogo_itens', 'rede_catalogo_kits_itens', 'rede_projetos_os', 'rede_orcamento_itens',
+            'rede_diagnosticos', 'rede_topologia_nos', 'rede_racks', 'rede_rack_equipamentos',
+            'rede_mapeamento_portas', 'rede_diario_fotos',
         ];
 
         $placeholders = implode(',', array_fill(0, count($requiredTables), '?'));
@@ -928,6 +931,253 @@ final class SchemaMigrator
                 $applied[] = 'MIGRATE legacy payment history -> mp_pagamentos';
             } catch (Throwable $e) {
                 error_log('[SchemaMigrator] migrate legacy payments: ' . $e->getMessage());
+            }
+        }
+
+        // 5. Módulo v6.0 — Estrutura de Rede e Cabeamento Estruturado (100% aditivo, preserva todo o banco)
+        $redeTables = [
+            'rede_catalogo_itens' => "
+                CREATE TABLE IF NOT EXISTS `rede_catalogo_itens` (
+                    `id` INT(11) NOT NULL AUTO_INCREMENT,
+                    `codigo_sku` VARCHAR(50) NULL,
+                    `nome` VARCHAR(180) NOT NULL,
+                    `descricao` TEXT NULL,
+                    `categoria` VARCHAR(80) NULL,
+                    `tipo` ENUM('MATERIAL', 'SERVICO') NOT NULL DEFAULT 'MATERIAL',
+                    `unidade` ENUM('UN', 'MT', 'CX', 'HR', 'PT') NOT NULL DEFAULT 'UN',
+                    `aplica_perda_cabo` TINYINT(1) NOT NULL DEFAULT 0,
+                    `custo` DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+                    `preco_venda` DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+                    `is_kit` TINYINT(1) NOT NULL DEFAULT 0,
+                    `ativo` TINYINT(1) NOT NULL DEFAULT 1,
+                    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    PRIMARY KEY (`id`),
+                    UNIQUE KEY `uq_rede_cat_sku` (`codigo_sku`),
+                    KEY `idx_rede_cat_tipo_ativo` (`tipo`, `ativo`),
+                    KEY `idx_rede_cat_kit_ativo` (`is_kit`, `ativo`),
+                    KEY `idx_rede_cat_nome` (`nome`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ",
+            'rede_catalogo_kits_itens' => "
+                CREATE TABLE IF NOT EXISTS `rede_catalogo_kits_itens` (
+                    `id` INT(11) NOT NULL AUTO_INCREMENT,
+                    `kit_id` INT(11) NOT NULL,
+                    `item_id` INT(11) NOT NULL,
+                    `quantidade` DECIMAL(10, 2) NOT NULL DEFAULT 1.00,
+                    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (`id`),
+                    UNIQUE KEY `uq_rede_kit_item` (`kit_id`, `item_id`),
+                    KEY `idx_rede_kit_filho` (`item_id`),
+                    CONSTRAINT `fk_rede_kit_pai` FOREIGN KEY (`kit_id`) REFERENCES `rede_catalogo_itens` (`id`) ON DELETE CASCADE,
+                    CONSTRAINT `fk_rede_kit_filho` FOREIGN KEY (`item_id`) REFERENCES `rede_catalogo_itens` (`id`) ON DELETE RESTRICT
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ",
+            'rede_projetos_os' => "
+                CREATE TABLE IF NOT EXISTS `rede_projetos_os` (
+                    `id` INT(11) NOT NULL AUTO_INCREMENT,
+                    `codigo_projeto` VARCHAR(30) NOT NULL,
+                    `cliente_id` INT(11) NOT NULL,
+                    `os_id` INT(11) NULL,
+                    `responsavel_id` INT(11) NULL,
+                    `titulo` VARCHAR(180) NOT NULL,
+                    `tipo_projeto` ENUM('NOVA_ESTRUTURA', 'MANUTENCAO_DIAGNOSTICO') NOT NULL DEFAULT 'NOVA_ESTRUTURA',
+                    `status` ENUM('LEVANTAMENTO', 'ORCAMENTO', 'APROVADO', 'EM_EXECUCAO', 'CERTIFICACAO', 'CONCLUIDO', 'CANCELADO') NOT NULL DEFAULT 'LEVANTAMENTO',
+                    `endereco_obra` VARCHAR(255) NULL,
+                    `distancia_media_rack_m` DECIMAL(8, 2) NULL,
+                    `tipo_infraestrutura` VARCHAR(150) NULL,
+                    `trabalho_altura` ENUM('NAO', 'ESCADA', 'ANDAIME', 'PLATAFORMA') NOT NULL DEFAULT 'NAO',
+                    `qtd_pontos_estimada` INT(11) NOT NULL DEFAULT 0,
+                    `observacoes_levantamento` TEXT NULL,
+                    `percentual_perda_cabo` DECIMAL(5, 2) NOT NULL DEFAULT 15.00,
+                    `percentual_bdi` DECIMAL(5, 2) NOT NULL DEFAULT 0.00,
+                    `desconto_valor` DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+                    `total_materiais` DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+                    `total_servicos` DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+                    `total_geral` DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+                    `validade_orcamento` DATE NULL,
+                    `condicoes_comerciais` TEXT NULL,
+                    `data_inicio` DATE NULL,
+                    `data_previsao` DATE NULL,
+                    `data_conclusao` DATE NULL,
+                    `token_publico` VARCHAR(64) NULL,
+                    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    PRIMARY KEY (`id`),
+                    UNIQUE KEY `uq_rede_proj_codigo` (`codigo_projeto`),
+                    UNIQUE KEY `uq_rede_proj_token` (`token_publico`),
+                    KEY `idx_rede_proj_cliente_status` (`cliente_id`, `status`),
+                    KEY `idx_rede_proj_os` (`os_id`),
+                    KEY `idx_rede_proj_responsavel` (`responsavel_id`),
+                    KEY `idx_rede_proj_tipo` (`tipo_projeto`),
+                    CONSTRAINT `fk_rede_proj_cliente` FOREIGN KEY (`cliente_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT,
+                    CONSTRAINT `fk_rede_proj_os` FOREIGN KEY (`os_id`) REFERENCES `os_ordens` (`id`) ON DELETE SET NULL,
+                    CONSTRAINT `fk_rede_proj_responsavel` FOREIGN KEY (`responsavel_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ",
+            'rede_orcamento_itens' => "
+                CREATE TABLE IF NOT EXISTS `rede_orcamento_itens` (
+                    `id` INT(11) NOT NULL AUTO_INCREMENT,
+                    `projeto_id` INT(11) NOT NULL,
+                    `catalogo_item_id` INT(11) NULL,
+                    `origem_kit_id` INT(11) NULL,
+                    `tipo` ENUM('MATERIAL', 'SERVICO') NOT NULL DEFAULT 'MATERIAL',
+                    `descricao` VARCHAR(220) NOT NULL,
+                    `unidade` ENUM('UN', 'MT', 'CX', 'HR', 'PT') NOT NULL DEFAULT 'UN',
+                    `quantidade_base` DECIMAL(10, 2) NOT NULL DEFAULT 1.00,
+                    `aplica_perda_cabo` TINYINT(1) NOT NULL DEFAULT 0,
+                    `quantidade_final` DECIMAL(10, 2) NOT NULL DEFAULT 1.00,
+                    `custo_unitario` DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+                    `preco_unitario` DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+                    `subtotal` DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+                    `ordem` INT(11) NOT NULL DEFAULT 0,
+                    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (`id`),
+                    KEY `idx_rede_orc_proj_tipo` (`projeto_id`, `tipo`, `ordem`),
+                    KEY `idx_rede_orc_catalogo` (`catalogo_item_id`),
+                    CONSTRAINT `fk_rede_orc_projeto` FOREIGN KEY (`projeto_id`) REFERENCES `rede_projetos_os` (`id`) ON DELETE CASCADE,
+                    CONSTRAINT `fk_rede_orc_catalogo` FOREIGN KEY (`catalogo_item_id`) REFERENCES `rede_catalogo_itens` (`id`) ON DELETE SET NULL
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ",
+            'rede_diagnosticos' => "
+                CREATE TABLE IF NOT EXISTS `rede_diagnosticos` (
+                    `id` INT(11) NOT NULL AUTO_INCREMENT,
+                    `projeto_id` INT(11) NOT NULL,
+                    `categoria` VARCHAR(100) NOT NULL,
+                    `item_verificado` VARCHAR(180) NOT NULL,
+                    `status` ENUM('OK', 'ALERTA', 'CRITICO') NOT NULL DEFAULT 'OK',
+                    `observacao_tecnica` TEXT NULL,
+                    `recomendacao_acao` TEXT NULL,
+                    `foto_url` VARCHAR(255) NULL,
+                    `avaliado_por` INT(11) NULL,
+                    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    PRIMARY KEY (`id`),
+                    KEY `idx_rede_diag_proj_status` (`projeto_id`, `status`),
+                    KEY `idx_rede_diag_categoria` (`projeto_id`, `categoria`),
+                    CONSTRAINT `fk_rede_diag_projeto` FOREIGN KEY (`projeto_id`) REFERENCES `rede_projetos_os` (`id`) ON DELETE CASCADE,
+                    CONSTRAINT `fk_rede_diag_user` FOREIGN KEY (`avaliado_por`) REFERENCES `users` (`id`) ON DELETE SET NULL
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ",
+            'rede_topologia_nos' => "
+                CREATE TABLE IF NOT EXISTS `rede_topologia_nos` (
+                    `id` INT(11) NOT NULL AUTO_INCREMENT,
+                    `projeto_id` INT(11) NOT NULL,
+                    `parent_id` INT(11) NULL,
+                    `nome_dispositivo` VARCHAR(150) NOT NULL,
+                    `tipo` ENUM('LINK', 'FIREWALL', 'ROTEADOR', 'SWITCH', 'PATCH_PANEL', 'AP', 'SERVIDOR', 'ENDPOINT') NOT NULL DEFAULT 'SWITCH',
+                    `ip_vlan` VARCHAR(160) NULL,
+                    `porta_uplink` VARCHAR(80) NULL,
+                    `observacoes` TEXT NULL,
+                    `ordem` INT(11) NOT NULL DEFAULT 0,
+                    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    PRIMARY KEY (`id`),
+                    KEY `idx_rede_topo_proj_parent` (`projeto_id`, `parent_id`, `ordem`),
+                    CONSTRAINT `fk_rede_topo_projeto` FOREIGN KEY (`projeto_id`) REFERENCES `rede_projetos_os` (`id`) ON DELETE CASCADE,
+                    CONSTRAINT `fk_rede_topo_parent` FOREIGN KEY (`parent_id`) REFERENCES `rede_topologia_nos` (`id`) ON DELETE SET NULL
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ",
+            'rede_racks' => "
+                CREATE TABLE IF NOT EXISTS `rede_racks` (
+                    `id` INT(11) NOT NULL AUTO_INCREMENT,
+                    `projeto_id` INT(11) NOT NULL,
+                    `codigo_rack` VARCHAR(30) NOT NULL,
+                    `ambiente` VARCHAR(140) NOT NULL,
+                    `tamanho_u` SMALLINT(5) UNSIGNED NOT NULL DEFAULT 12,
+                    `dimensoes` VARCHAR(80) NULL,
+                    `padrao_etiqueta` VARCHAR(80) NOT NULL DEFAULT '{RACK}-{EQUIP}-P{PORTA}',
+                    `observacoes` TEXT NULL,
+                    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    PRIMARY KEY (`id`),
+                    UNIQUE KEY `uq_rede_rack_codigo` (`projeto_id`, `codigo_rack`),
+                    KEY `idx_rede_rack_proj` (`projeto_id`),
+                    CONSTRAINT `fk_rede_rack_projeto` FOREIGN KEY (`projeto_id`) REFERENCES `rede_projetos_os` (`id`) ON DELETE CASCADE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ",
+            'rede_rack_equipamentos' => "
+                CREATE TABLE IF NOT EXISTS `rede_rack_equipamentos` (
+                    `id` INT(11) NOT NULL AUTO_INCREMENT,
+                    `rack_id` INT(11) NOT NULL,
+                    `tipo` ENUM('PATCH_PANEL', 'SWITCH') NOT NULL,
+                    `codigo_equipamento` VARCHAR(30) NOT NULL,
+                    `modelo` VARCHAR(140) NULL,
+                    `qtd_portas` SMALLINT(5) UNSIGNED NOT NULL DEFAULT 24,
+                    `posicao_u_inicio` SMALLINT(5) UNSIGNED NOT NULL DEFAULT 1,
+                    `posicao_u_fim` SMALLINT(5) UNSIGNED NOT NULL DEFAULT 1,
+                    `ip_gerencia` VARCHAR(60) NULL,
+                    `observacoes` VARCHAR(255) NULL,
+                    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    PRIMARY KEY (`id`),
+                    UNIQUE KEY `uq_rede_equip_codigo` (`rack_id`, `codigo_equipamento`),
+                    KEY `idx_rede_equip_rack_tipo` (`rack_id`, `tipo`, `posicao_u_inicio`),
+                    CONSTRAINT `fk_rede_equip_rack` FOREIGN KEY (`rack_id`) REFERENCES `rede_racks` (`id`) ON DELETE CASCADE
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ",
+            'rede_mapeamento_portas' => "
+                CREATE TABLE IF NOT EXISTS `rede_mapeamento_portas` (
+                    `id` INT(11) NOT NULL AUTO_INCREMENT,
+                    `rack_id` INT(11) NOT NULL,
+                    `patch_panel_id` INT(11) NOT NULL,
+                    `pp_porta_num` SMALLINT(5) UNSIGNED NOT NULL,
+                    `switch_id` INT(11) NULL,
+                    `sw_porta_num` SMALLINT(5) UNSIGNED NULL,
+                    `codigo_padrao_pp` VARCHAR(60) NULL,
+                    `codigo_padrao_sw` VARCHAR(60) NULL,
+                    `etiqueta_ponto` VARCHAR(60) NULL,
+                    `ambiente_destino` VARCHAR(140) NULL,
+                    `setor` VARCHAR(100) NULL,
+                    `dispositivo_conectado` VARCHAR(140) NULL,
+                    `tipo_dispositivo` VARCHAR(40) NULL,
+                    `cor_patch_cord` VARCHAR(30) NULL,
+                    `comprimento_patch_cord` VARCHAR(20) NULL,
+                    `vlan` VARCHAR(60) NULL,
+                    `status_porta` ENUM('ATIVO', 'LIVRE', 'DEFEITO', 'RESERVA') NOT NULL DEFAULT 'LIVRE',
+                    `status_teste` ENUM('PENDENTE', 'APROVADO', 'REPROVADO') NOT NULL DEFAULT 'PENDENTE',
+                    `laudo_url` VARCHAR(255) NULL,
+                    `observacoes` VARCHAR(255) NULL,
+                    `updated_by` INT(11) NULL,
+                    `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    PRIMARY KEY (`id`),
+                    UNIQUE KEY `uq_rede_porta_pp` (`patch_panel_id`, `pp_porta_num`),
+                    UNIQUE KEY `uq_rede_porta_sw` (`switch_id`, `sw_porta_num`),
+                    KEY `idx_rede_map_rack` (`rack_id`, `status_porta`),
+                    KEY `idx_rede_map_busca` (`etiqueta_ponto`, `ambiente_destino`, `vlan`),
+                    KEY `idx_rede_map_teste` (`rack_id`, `status_teste`),
+                    CONSTRAINT `fk_rede_map_rack` FOREIGN KEY (`rack_id`) REFERENCES `rede_racks` (`id`) ON DELETE CASCADE,
+                    CONSTRAINT `fk_rede_map_pp` FOREIGN KEY (`patch_panel_id`) REFERENCES `rede_rack_equipamentos` (`id`) ON DELETE CASCADE,
+                    CONSTRAINT `fk_rede_map_sw` FOREIGN KEY (`switch_id`) REFERENCES `rede_rack_equipamentos` (`id`) ON DELETE SET NULL,
+                    CONSTRAINT `fk_rede_map_user` FOREIGN KEY (`updated_by`) REFERENCES `users` (`id`) ON DELETE SET NULL
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ",
+            'rede_diario_fotos' => "
+                CREATE TABLE IF NOT EXISTS `rede_diario_fotos` (
+                    `id` INT(11) NOT NULL AUTO_INCREMENT,
+                    `projeto_id` INT(11) NOT NULL,
+                    `rack_id` INT(11) NULL,
+                    `momento` ENUM('ANTES', 'DURANTE', 'DEPOIS') NOT NULL DEFAULT 'DURANTE',
+                    `titulo` VARCHAR(150) NULL,
+                    `descricao` TEXT NULL,
+                    `foto_url` VARCHAR(255) NOT NULL,
+                    `autor_user_id` INT(11) NULL,
+                    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (`id`),
+                    KEY `idx_rede_diario_proj_momento` (`projeto_id`, `momento`, `created_at`),
+                    KEY `idx_rede_diario_rack` (`rack_id`),
+                    CONSTRAINT `fk_rede_diario_projeto` FOREIGN KEY (`projeto_id`) REFERENCES `rede_projetos_os` (`id`) ON DELETE CASCADE,
+                    CONSTRAINT `fk_rede_diario_rack` FOREIGN KEY (`rack_id`) REFERENCES `rede_racks` (`id`) ON DELETE SET NULL,
+                    CONSTRAINT `fk_rede_diario_autor` FOREIGN KEY (`autor_user_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ",
+        ];
+
+        foreach ($redeTables as $name => $ddl) {
+            if (!self::tableExists($pdo, $name)) {
+                if (self::createTableResilient($pdo, $name, $ddl)) {
+                    $applied[] = "CREATE TABLE {$name}";
+                }
             }
         }
 
