@@ -213,42 +213,82 @@ $selectedClienteId = (int)($selectedClienteId ?? 0);
                 </label>
             </div>
 
+            <?php
+            $hwCatalogForJs = [];
+            foreach (($hardwareCatalog ?? []) as $hw) {
+                $hwEntry = [
+                    'id'           => (int)$hw['id'],
+                    'plataforma'   => strtoupper((string)($hw['plataforma'] ?? 'AMBOS')),
+                    'nome'         => (string)$hw['nome'],
+                    'marca'        => (string)($hw['marca'] ?? ''),
+                    'modelo'       => (string)($hw['modelo'] ?? ''),
+                    'categoria'    => (string)($hw['categoria'] ?? ''),
+                    'preco_padrao' => (float)$hw['preco_padrao'],
+                    'ncm'          => (string)($hw['ncm'] ?? ''),
+                ];
+                if (!empty($isAdmin)) {
+                    $hwEntry['preco_custo'] = (float)($hw['preco_custo'] ?? 0);
+                }
+                $hwCatalogForJs[] = $hwEntry;
+            }
+            ?>
+
             <!-- Área condicional de Peças / Hardware -->
             <div id="os-hardware-section" class="hidden space-y-4 pt-3 border-t border-purple-100">
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div>
-                        <h4 class="text-sm font-bold text-purple-900">Peças / Hardware Utilizados na Manutenção</h4>
-                        <p class="text-xs text-gray-500">Informe a descrição exata do hardware usado (marca, capacidade, modelo), quantidade e preço unitário.</p>
+                        <h4 class="text-sm font-bold text-purple-900">Peças / Hardware Utilizados na Manutenção (Catálogo Unificado + NF-e)</h4>
+                        <p class="text-xs text-gray-500">Selecione do Catálogo de Hardware (Desktop/Notebook) para puxar preço de mercado e NCM/CFOP automaticamente, ou digite livremente.</p>
                     </div>
-                    <button type="button" id="btn-add-os-part" class="text-xs bg-purple-600 text-white px-3.5 py-2 rounded-lg hover:bg-purple-700 font-semibold shrink-0">
-                        <i class="fas fa-plus mr-1"></i> Adicionar Hardware / Peça
-                    </button>
+                    <div class="flex flex-wrap gap-2 shrink-0">
+                        <a href="<?= BASE_URL ?>/m/vendas/catalogo?plataforma=HARDWARE" target="_blank" class="text-xs bg-purple-50 text-purple-800 border border-purple-200 px-3 py-2 rounded-lg hover:bg-purple-100 font-semibold">
+                            <i class="fas fa-microchip mr-1"></i> Catálogo Hardware &amp; NF-e
+                        </a>
+                        <button type="button" id="btn-add-os-part" class="text-xs bg-purple-600 text-white px-3.5 py-2 rounded-lg hover:bg-purple-700 font-semibold">
+                            <i class="fas fa-plus mr-1"></i> Adicionar Hardware / Peça
+                        </button>
+                    </div>
                 </div>
 
                 <div id="os-parts-container" class="space-y-2.5">
-                    <div class="os-part-row grid grid-cols-1 md:grid-cols-12 gap-2.5 p-3 bg-purple-50/50 rounded-lg border border-purple-100 items-end">
-                        <div class="md:col-span-<?= !empty($isAdmin) ? '5' : '7' ?>">
-                            <label class="block text-[11px] font-medium text-gray-600 mb-1">Descrição do Hardware Usado</label>
-                            <input type="text" name="peca_descricao[]" placeholder="Ex: SSD NVMe 500GB Kingston / Memória RAM DDR4 8GB / Tela LED 15.6 Full HD" class="w-full px-3 py-2 text-sm border rounded bg-white">
+                    <div class="os-part-row p-3 bg-purple-50/50 rounded-lg border border-purple-100 space-y-2.5">
+                        <div class="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
+                            <div class="md:col-span-5">
+                                <label class="block text-[11px] font-semibold text-purple-900 mb-1">Selecionar do Catálogo de Hardware (Desktop / Notebook)</label>
+                                <select name="peca_catalogo_id[]" class="os-part-catalog w-full px-2.5 py-2 text-xs border border-purple-200 rounded bg-white">
+                                    <option value="">— Digitar peça/hardware avulso —</option>
+                                    <?php foreach ($hwCatalogForJs as $hw): ?>
+                                        <option value="<?= (int)$hw['id'] ?>">
+                                            [<?= Security::esc($hw['plataforma']) ?>] <?= Security::esc($hw['nome']) ?><?= $hw['ncm'] ? ' (NCM ' . Security::esc($hw['ncm']) . ')' : '' ?> — R$ <?= number_format($hw['preco_padrao'], 2, ',', '.') ?>
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div class="md:col-span-7">
+                                <label class="block text-[11px] font-medium text-gray-600 mb-1">Descrição do Hardware Usado</label>
+                                <input type="text" name="peca_descricao[]" placeholder="Ex: SSD NVMe 500GB Kingston / Memória RAM DDR4 8GB / Tela LED 15.6 Full HD" class="os-part-desc w-full px-3 py-2 text-sm border rounded bg-white">
+                            </div>
                         </div>
-                        <div class="md:col-span-2">
-                            <label class="block text-[11px] font-medium text-gray-600 mb-1">Qtd</label>
-                            <input type="number" name="peca_quantidade[]" value="1" min="1" class="os-part-qty w-full px-2.5 py-2 text-sm border rounded bg-white">
-                        </div>
-                        <div class="md:col-span-2">
-                            <label class="block text-[11px] font-medium text-gray-600 mb-1">Preço Venda (R$)</label>
-                            <input type="text" name="peca_valor[]" placeholder="250,00" class="os-part-price w-full px-2.5 py-2 text-sm border rounded bg-white font-semibold">
-                        </div>
-                        <?php if (!empty($isAdmin)): ?>
-                        <div class="md:col-span-2">
-                            <label class="block text-[11px] font-semibold text-emerald-800 mb-1">Custo Peça (Admin)</label>
-                            <input type="text" name="peca_custo[]" value="0,00" class="os-part-cost w-full px-2.5 py-2 text-sm border border-emerald-300 rounded bg-emerald-50/40">
-                        </div>
-                        <?php endif; ?>
-                        <div class="md:col-span-1 text-right">
-                            <button type="button" class="btn-remove-os-part text-red-500 hover:text-red-700 px-2 py-2 text-sm" title="Remover peça">
-                                <i class="fas fa-trash"></i>
-                            </button>
+                        <div class="grid grid-cols-2 sm:grid-cols-12 gap-2.5 items-end">
+                            <div class="sm:col-span-2">
+                                <label class="block text-[11px] font-medium text-gray-600 mb-1">Qtd</label>
+                                <input type="number" name="peca_quantidade[]" value="1" min="1" class="os-part-qty w-full px-2.5 py-1.5 text-sm border rounded bg-white">
+                            </div>
+                            <div class="sm:col-span-3">
+                                <label class="block text-[11px] font-medium text-gray-600 mb-1">Preço Venda (R$)</label>
+                                <input type="text" name="peca_valor[]" placeholder="250,00" class="os-part-price w-full px-2.5 py-1.5 text-sm border rounded bg-white font-semibold">
+                            </div>
+                            <?php if (!empty($isAdmin)): ?>
+                            <div class="sm:col-span-3">
+                                <label class="block text-[11px] font-semibold text-emerald-800 mb-1">Custo Peça (Admin)</label>
+                                <input type="text" name="peca_custo[]" value="0,00" class="os-part-cost w-full px-2.5 py-1.5 text-sm border border-emerald-300 rounded bg-emerald-50/40">
+                            </div>
+                            <?php endif; ?>
+                            <div class="sm:col-span-<?= !empty($isAdmin) ? '4' : '7' ?> text-right">
+                                <button type="button" class="btn-remove-os-part text-red-500 hover:text-red-700 px-2 py-1.5 text-sm" title="Remover peça">
+                                    <i class="fas fa-trash"></i>
+                                </button>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -509,35 +549,80 @@ $selectedClienteId = (int)($selectedClienteId ?? 0);
         recalcOsTotals();
     });
 
+    const hwCatalog = <?= json_encode($hwCatalogForJs, JSON_UNESCAPED_UNICODE) ?>;
+    const hwById = {};
+    hwCatalog.forEach((h) => { hwById[String(h.id)] = h; });
+
+    function hwOptionsHtml() {
+        let html = '<option value="">— Digitar peça/hardware avulso —</option>';
+        hwCatalog.forEach((hw) => {
+            const pFmt = Number(hw.preco_padrao).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            const ncmTxt = hw.ncm ? ` (NCM ${hw.ncm})` : '';
+            html += `<option value="${hw.id}">[${hw.plataforma}] ${hw.nome}${ncmTxt} — R$ ${pFmt}</option>`;
+        });
+        return html;
+    }
+
+    function bindPartCatalogSelect(row) {
+        const sel = row.querySelector('.os-part-catalog');
+        if (!sel) return;
+        sel.addEventListener('change', () => {
+            const hw = hwById[String(sel.value)];
+            if (!hw) return;
+            const fDesc = row.querySelector('.os-part-desc');
+            const fPrice = row.querySelector('.os-part-price');
+            if (fDesc) fDesc.value = hw.nome;
+            if (fPrice) fPrice.value = fmtInput(hw.preco_padrao);
+            <?php if (!empty($isAdmin)): ?>
+            const fCost = row.querySelector('.os-part-cost');
+            if (fCost && hw.preco_custo !== undefined) {
+                fCost.value = fmtInput(hw.preco_custo);
+            }
+            <?php endif; ?>
+            recalcOsTotals();
+        });
+    }
+
+    partsContainer?.querySelectorAll('.os-part-row').forEach(bindPartCatalogSelect);
+
     document.getElementById('btn-add-os-part')?.addEventListener('click', () => {
         const row = document.createElement('div');
-        row.className = 'os-part-row grid grid-cols-1 md:grid-cols-12 gap-2.5 p-3 bg-purple-50/50 rounded-lg border border-purple-100 items-end';
+        row.className = 'os-part-row p-3 bg-purple-50/50 rounded-lg border border-purple-100 space-y-2.5';
         const adminPartCost = isAdmin ? `
-            <div class="md:col-span-2">
+            <div class="sm:col-span-3">
                 <label class="block text-[11px] font-semibold text-emerald-800 mb-1">Custo Peça (Admin)</label>
-                <input type="text" name="peca_custo[]" value="0,00" class="os-part-cost w-full px-2.5 py-2 text-sm border border-emerald-300 rounded bg-emerald-50/40">
+                <input type="text" name="peca_custo[]" value="0,00" class="os-part-cost w-full px-2.5 py-1.5 text-sm border border-emerald-300 rounded bg-emerald-50/40">
             </div>` : '';
         row.innerHTML = `
-            <div class="md:col-span-${isAdmin ? '5' : '7'}">
-                <label class="block text-[11px] font-medium text-gray-600 mb-1">Descrição do Hardware Usado</label>
-                <input type="text" name="peca_descricao[]" placeholder="Ex: Fonte ATX 500W / Bateria Original / Teclado ABNT2" class="w-full px-3 py-2 text-sm border rounded bg-white">
+            <div class="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
+                <div class="md:col-span-5">
+                    <label class="block text-[11px] font-semibold text-purple-900 mb-1">Selecionar do Catálogo de Hardware (Desktop / Notebook)</label>
+                    <select name="peca_catalogo_id[]" class="os-part-catalog w-full px-2.5 py-2 text-xs border border-purple-200 rounded bg-white">${hwOptionsHtml()}</select>
+                </div>
+                <div class="md:col-span-7">
+                    <label class="block text-[11px] font-medium text-gray-600 mb-1">Descrição do Hardware Usado</label>
+                    <input type="text" name="peca_descricao[]" placeholder="Ex: Fonte ATX 500W / Bateria Original / Teclado ABNT2" class="os-part-desc w-full px-3 py-2 text-sm border rounded bg-white">
+                </div>
             </div>
-            <div class="md:col-span-2">
-                <label class="block text-[11px] font-medium text-gray-600 mb-1">Qtd</label>
-                <input type="number" name="peca_quantidade[]" value="1" min="1" class="os-part-qty w-full px-2.5 py-2 text-sm border rounded bg-white">
-            </div>
-            <div class="md:col-span-2">
-                <label class="block text-[11px] font-medium text-gray-600 mb-1">Preço Venda (R$)</label>
-                <input type="text" name="peca_valor[]" placeholder="150,00" class="os-part-price w-full px-2.5 py-2 text-sm border rounded bg-white font-semibold">
-            </div>
-            ${adminPartCost}
-            <div class="md:col-span-1 text-right">
-                <button type="button" class="btn-remove-os-part text-red-500 hover:text-red-700 px-2 py-2 text-sm" title="Remover peça">
-                    <i class="fas fa-trash"></i>
-                </button>
+            <div class="grid grid-cols-2 sm:grid-cols-12 gap-2.5 items-end">
+                <div class="sm:col-span-2">
+                    <label class="block text-[11px] font-medium text-gray-600 mb-1">Qtd</label>
+                    <input type="number" name="peca_quantidade[]" value="1" min="1" class="os-part-qty w-full px-2.5 py-1.5 text-sm border rounded bg-white">
+                </div>
+                <div class="sm:col-span-3">
+                    <label class="block text-[11px] font-medium text-gray-600 mb-1">Preço Venda (R$)</label>
+                    <input type="text" name="peca_valor[]" placeholder="150,00" class="os-part-price w-full px-2.5 py-1.5 text-sm border rounded bg-white font-semibold">
+                </div>
+                ${adminPartCost}
+                <div class="sm:col-span-${isAdmin ? '4' : '7'} text-right">
+                    <button type="button" class="btn-remove-os-part text-red-500 hover:text-red-700 px-2 py-1.5 text-sm" title="Remover peça">
+                        <i class="fas fa-trash"></i>
+                    </button>
+                </div>
             </div>
         `;
         partsContainer.appendChild(row);
+        bindPartCatalogSelect(row);
     });
 
     partsContainer?.addEventListener('click', (e) => {

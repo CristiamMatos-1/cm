@@ -50,22 +50,34 @@ $itensIniciaisJson = json_encode($vendaItensData, JSON_HEX_TAG | JSON_HEX_AMP | 
             </div>
         </div>
 
-        <!-- Seleção rápida do Catálogo + Cadastro Inline -->
+        <!-- Seleção rápida do Catálogo de Hardware (Desktop/Notebook) + Cadastro Inline -->
         <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <span class="text-xs font-bold uppercase text-slate-700"><i class="fas fa-boxes mr-1"></i> Adicionar Item do Catálogo Incrementável</span>
-                <button type="button" onclick="document.getElementById('modal-novo-item-catalogo').classList.remove('hidden')" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow">
-                    <i class="fas fa-plus mr-1"></i> + Novo Item no Catálogo
-                </button>
+                <span class="text-xs font-bold uppercase text-slate-700"><i class="fas fa-microchip mr-1"></i> Catálogo Unificado de Hardware (Desktop / Notebook) &amp; Produtos</span>
+                <div class="flex flex-wrap gap-2">
+                    <a href="<?= BASE_URL ?>/m/vendas/catalogo" target="_blank" class="px-3 py-1.5 rounded-lg bg-white border border-gray-300 hover:bg-gray-100 text-gray-700 text-xs font-semibold">
+                        <i class="fas fa-external-link-alt mr-1"></i> Gerenciar Catálogo NF-e
+                    </a>
+                    <button type="button" onclick="document.getElementById('modal-novo-item-catalogo').classList.remove('hidden')" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow">
+                        <i class="fas fa-plus mr-1"></i> + Novo Hardware / Item no Catálogo
+                    </button>
+                </div>
             </div>
-            <div class="flex flex-col sm:flex-row gap-2">
-                <select id="catalogo-picker" class="flex-1 px-3 py-2 border border-gray-300 rounded-lg bg-white text-sm">
-                    <option value="">Escolha um produto ou serviço salvo no catálogo...</option>
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                <select id="catalogo-plat-filter" onchange="renderCatalogoPicker()" class="sm:col-span-3 px-3 py-2 border border-gray-300 rounded-lg bg-white text-xs font-semibold">
+                    <option value="">Todas as Plataformas</option>
+                    <option value="DESKTOP">Hardware Desktop</option>
+                    <option value="NOTEBOOK">Hardware Notebook</option>
+                    <option value="AMBOS">Desktop &amp; Notebook</option>
+                    <option value="SERVICO">Serviços / Licenças</option>
                 </select>
-                <button type="button" onclick="addSelectedCatalogoItem()" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow whitespace-nowrap">
-                    <i class="fas fa-cart-plus mr-1"></i> Inserir na Venda
+                <select id="catalogo-picker" class="sm:col-span-5 px-3 py-2 border border-gray-300 rounded-lg bg-white text-xs">
+                    <option value="">Escolha um hardware, produto ou serviço salvo no catálogo...</option>
+                </select>
+                <button type="button" onclick="addSelectedCatalogoItem()" class="sm:col-span-2 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow whitespace-nowrap">
+                    <i class="fas fa-cart-plus mr-1"></i> Inserir
                 </button>
-                <button type="button" onclick="addBlankVendaRow()" class="px-4 py-2 rounded-lg bg-white border border-gray-300 hover:bg-gray-100 text-gray-700 text-xs font-semibold whitespace-nowrap">
+                <button type="button" onclick="addBlankVendaRow()" class="sm:col-span-2 px-3 py-2 rounded-lg bg-white border border-gray-300 hover:bg-gray-100 text-gray-700 text-xs font-semibold whitespace-nowrap">
                     + Linha Avulsa
                 </button>
             </div>
@@ -119,11 +131,11 @@ $itensIniciaisJson = json_encode($vendaItensData, JSON_HEX_TAG | JSON_HEX_AMP | 
     </form>
 </div>
 
-<!-- Modal Inline: + Novo Item no Catálogo Incrementável -->
+<!-- Modal Inline: + Novo Hardware / Item no Catálogo (com Busca Automática de Preço & NF-e) -->
 <div id="modal-novo-item-catalogo" class="hidden fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-xl overflow-hidden max-h-[90vh] overflow-y-auto">
         <div class="bg-indigo-800 text-white px-5 py-4 flex items-center justify-between">
-            <h3 class="text-sm font-bold"><i class="fas fa-box-open mr-2"></i> Novo Item no Catálogo (Produto / Serviço)</h3>
+            <h3 class="text-sm font-bold"><i class="fas fa-microchip mr-2"></i> Novo Hardware / Item no Catálogo (Vendas + OS + NF-e)</h3>
             <button type="button" onclick="document.getElementById('modal-novo-item-catalogo').classList.add('hidden')" class="text-white/80 hover:text-white text-xl leading-none">&times;</button>
         </div>
         <form id="form-novo-item-catalogo" class="p-5 space-y-3 text-xs">
@@ -133,26 +145,60 @@ $itensIniciaisJson = json_encode($vendaItensData, JSON_HEX_TAG | JSON_HEX_AMP | 
                 <div>
                     <label class="block font-semibold text-gray-700 mb-1">Tipo *</label>
                     <select name="tipo" class="w-full px-3 py-2 border border-gray-300 rounded-lg bg-white">
-                        <option value="produto">Produto</option>
-                        <option value="servico">Serviço</option>
+                        <option value="produto">Produto / Hardware</option>
+                        <option value="servico">Serviço / Licença</option>
                     </select>
                 </div>
                 <div>
-                    <label class="block font-semibold text-gray-700 mb-1">Categoria</label>
-                    <input type="text" name="categoria" placeholder="Hardware, Licença..." class="w-full px-3 py-2 border border-gray-300 rounded-lg">
+                    <label class="block font-semibold text-gray-700 mb-1">Plataforma</label>
+                    <select name="plataforma" id="modal-hw-plat" class="w-full px-3 py-2 border border-gray-300 rounded-lg bg-white">
+                        <option value="DESKTOP">Hardware Desktop</option>
+                        <option value="NOTEBOOK">Hardware Notebook</option>
+                        <option value="AMBOS" selected>Desktop &amp; Notebook</option>
+                        <option value="GERAL">Geral / Serviço</option>
+                    </select>
                 </div>
                 <div class="col-span-2">
-                    <label class="block font-semibold text-gray-700 mb-1">Nome do Item *</label>
-                    <input type="text" name="nome" required class="w-full px-3 py-2 border border-gray-300 rounded-lg">
+                    <label class="block font-semibold text-gray-700 mb-1">Nome do Hardware / Item *</label>
+                    <div class="flex gap-2">
+                        <input type="text" id="modal-hw-nome" name="nome" required placeholder="Ex.: SSD NVMe 1TB / Memória DDR4 16GB Notebook" class="flex-1 px-3 py-2 border border-gray-300 rounded-lg">
+                        <button type="button" id="btn-modal-buscar-hw" class="px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-bold whitespace-nowrap">
+                            <i class="fas fa-search-dollar mr-1"></i> Buscar Preço &amp; NF-e
+                        </button>
+                    </div>
+                    <p id="modal-hw-info" class="hidden text-[11px] text-indigo-700 mt-1 font-medium"></p>
                 </div>
                 <div>
-                    <label class="block font-semibold text-gray-700 mb-1">Preço Padrão (R$) *</label>
-                    <input type="number" step="0.01" min="0" name="preco_padrao" required value="0.00" class="w-full px-3 py-2 border border-gray-300 rounded-lg">
+                    <label class="block font-semibold text-gray-700 mb-1">Categoria</label>
+                    <input type="text" id="modal-hw-cat" name="categoria" placeholder="Armazenamento, Memória RAM..." class="w-full px-3 py-2 border border-gray-300 rounded-lg">
+                </div>
+                <div>
+                    <label class="block font-semibold text-gray-700 mb-1">Marca / Modelo</label>
+                    <input type="text" name="marca" placeholder="Kingston, Crucial, Dell..." class="w-full px-3 py-2 border border-gray-300 rounded-lg">
+                </div>
+                <div>
+                    <label class="block font-semibold text-gray-700 mb-1">Preço Venda (R$) *</label>
+                    <input type="number" step="0.01" min="0" id="modal-hw-preco" name="preco_padrao" required value="0.00" class="w-full px-3 py-2 border border-gray-300 rounded-lg font-bold">
                 </div>
                 <div>
                     <label class="block font-semibold text-gray-700 mb-1">Unidade</label>
                     <input type="text" name="unidade" value="UN" class="w-full px-3 py-2 border border-gray-300 rounded-lg uppercase">
                 </div>
+                <div>
+                    <label class="block font-semibold text-amber-900 mb-1">NCM (NF-e)</label>
+                    <input type="text" id="modal-hw-ncm" name="ncm" placeholder="8471.70.40" class="w-full px-3 py-2 border border-amber-300 rounded-lg font-mono">
+                </div>
+                <div>
+                    <label class="block font-semibold text-amber-900 mb-1">CFOP MG / CSOSN</label>
+                    <div class="grid grid-cols-2 gap-1.5">
+                        <input type="text" id="modal-hw-cfop" name="cfop_interno" value="5102" class="w-full px-2 py-2 border border-amber-300 rounded-lg font-mono">
+                        <input type="text" id="modal-hw-csosn" name="csosn_cst" value="102" class="w-full px-2 py-2 border border-amber-300 rounded-lg font-mono">
+                    </div>
+                </div>
+                <input type="hidden" id="modal-hw-cest" name="cest" value="">
+                <?php if (!empty($isAdmin)): ?>
+                <input type="hidden" id="modal-hw-custo" name="preco_custo" value="0">
+                <?php endif; ?>
                 <div class="col-span-2">
                     <label class="block font-semibold text-gray-700 mb-1">Descrição Técnica</label>
                     <textarea name="descricao_tecnica" rows="2" class="w-full px-3 py-2 border border-gray-300 rounded-lg"></textarea>
@@ -160,7 +206,7 @@ $itensIniciaisJson = json_encode($vendaItensData, JSON_HEX_TAG | JSON_HEX_AMP | 
             </div>
             <div class="flex justify-end gap-2 pt-2">
                 <button type="button" onclick="document.getElementById('modal-novo-item-catalogo').classList.add('hidden')" class="px-4 py-2 border border-gray-300 rounded-lg font-semibold">Cancelar</button>
-                <button type="submit" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-bold shadow">Salvar e Inserir na Venda</button>
+                <button type="submit" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-bold shadow">Salvar no Catálogo e Inserir na Venda</button>
             </div>
         </form>
     </div>
@@ -171,11 +217,19 @@ const CATALOGO = <?= $catalogoJson ?>;
 const ITENS_INICIAIS = <?= $itensIniciaisJson ?>;
 function renderCatalogoPicker() {
     const sel = document.getElementById('catalogo-picker');
-    sel.innerHTML = '<option value="">Escolha um produto ou serviço salvo no catálogo...</option>';
+    const platFilter = (document.getElementById('catalogo-plat-filter')?.value || '').toUpperCase();
+    sel.innerHTML = '<option value="">Escolha um hardware, produto ou serviço salvo no catálogo...</option>';
     CATALOGO.forEach(item => {
+        const plat = String(item.plataforma || 'GERAL').toUpperCase();
+        if (platFilter === 'SERVICO' && item.tipo !== 'servico') return;
+        if (platFilter === 'DESKTOP' && plat !== 'DESKTOP' && plat !== 'AMBOS') return;
+        if (platFilter === 'NOTEBOOK' && plat !== 'NOTEBOOK' && plat !== 'AMBOS') return;
+        if (platFilter === 'AMBOS' && plat !== 'AMBOS') return;
         const opt = document.createElement('option');
         opt.value = item.id;
-        opt.textContent = '[' + (item.tipo === 'servico' ? 'SERVIÇO' : 'PRODUTO') + '] ' + item.nome + ' — R$ ' + Number(item.preco_padrao).toFixed(2).replace('.', ',');
+        const tag = item.tipo === 'servico' ? 'SERVIÇO' : (plat === 'GERAL' ? 'PRODUTO' : plat);
+        const ncmTag = item.ncm ? ' [NCM ' + item.ncm + ']' : '';
+        opt.textContent = '[' + tag + '] ' + item.nome + ncmTag + ' — R$ ' + Number(item.preco_padrao).toFixed(2).replace('.', ',');
         sel.appendChild(opt);
     });
 }
@@ -226,6 +280,41 @@ function recalcVenda() {
     document.getElementById('venda-subtotal').textContent = 'R$ ' + sub.toFixed(2).replace('.', ',');
     document.getElementById('venda-total').textContent = 'R$ ' + total.toFixed(2).replace('.', ',');
 }
+
+document.getElementById('btn-modal-buscar-hw')?.addEventListener('click', async function() {
+    const nome = (document.getElementById('modal-hw-nome')?.value || '').trim();
+    if (!nome) return;
+    this.disabled = true;
+    const orig = this.innerHTML;
+    this.innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
+    try {
+        const params = new URLSearchParams({ nome, plataforma: document.getElementById('modal-hw-plat')?.value || '' });
+        const resp = await fetch('<?= BASE_URL ?>/m/vendas/buscarPrecoHardware?' + params.toString(), {
+            method: 'GET', credentials: 'same-origin', headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+        });
+        const data = await resp.json();
+        if (data.ok && data.pesquisa) {
+            const p = data.pesquisa;
+            document.getElementById('modal-hw-preco').value = Number(p.preco_sugerido || 0).toFixed(2);
+            if (p.plataforma_sugerida) document.getElementById('modal-hw-plat').value = p.plataforma_sugerida;
+            if (p.categoria_sugerida) document.getElementById('modal-hw-cat').value = p.categoria_sugerida;
+            if (p.ncm) document.getElementById('modal-hw-ncm').value = p.ncm;
+            if (p.cest !== undefined) document.getElementById('modal-hw-cest').value = p.cest || '';
+            if (p.cfop_interno) document.getElementById('modal-hw-cfop').value = p.cfop_interno;
+            if (p.csosn_cst) document.getElementById('modal-hw-csosn').value = p.csosn_cst;
+            <?php if (!empty($isAdmin)): ?>
+            const fC = document.getElementById('modal-hw-custo');
+            if (fC && p.preco_custo_estimado !== undefined) fC.value = Number(p.preco_custo_estimado).toFixed(2);
+            <?php endif; ?>
+            const info = document.getElementById('modal-hw-info');
+            info.textContent = 'Mercado: R$ ' + Number(p.preco_minimo).toFixed(2).replace('.', ',') + ' a R$ ' + Number(p.preco_maximo).toFixed(2).replace('.', ',') + ' · NCM ' + p.ncm + ' (' + p.fonte_pesquisa + ')';
+            info.classList.remove('hidden');
+        }
+    } finally {
+        this.disabled = false;
+        this.innerHTML = orig;
+    }
+});
 
 document.getElementById('form-novo-item-catalogo').addEventListener('submit', async function(e) {
     e.preventDefault();

@@ -21,6 +21,9 @@ $badgeColors = [
     </div>
     <?php if ($isStaff): ?>
         <div class="flex flex-wrap gap-2">
+            <a href="<?= BASE_URL ?>/m/vendas/catalogo?plataforma=HARDWARE" class="inline-flex items-center bg-purple-600 text-white px-4 py-2 rounded-lg shadow hover:bg-purple-700 text-sm font-medium">
+                <i class="fas fa-microchip mr-2"></i> Catálogo de Hardware &amp; NF-e
+            </a>
             <a href="<?= BASE_URL ?>/m/assistencia-tecnica/servicos" class="inline-flex items-center bg-emerald-600 text-white px-4 py-2 rounded-lg shadow hover:bg-emerald-700 text-sm font-medium">
                 <i class="fas fa-tags mr-2"></i> Tabela de Mão de Obra &amp; Preços
             </a>

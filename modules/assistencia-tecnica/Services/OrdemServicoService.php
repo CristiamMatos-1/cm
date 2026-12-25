@@ -86,24 +86,43 @@ class OrdemServicoService
                 $data['descricao_servico'] = implode("\n", $laborSummaryLines);
             }
 
+            $catalogoRepo = new \Modules\Vendas\Repositories\CatalogoRepository();
             $validParts = [];
             $partsSummaryLines = [];
             if (!empty($data['usou_pecas'])) {
                 foreach ($hardwareItems as $part) {
+                    $catItemId = !empty($part['catalogo_item_id']) ? (int)$part['catalogo_item_id'] : null;
+                    $catRow = $catItemId ? $catalogoRepo->findById($catItemId) : null;
                     $desc = trim((string)($part['descricao'] ?? ''));
+                    if ($desc === '' && $catRow) {
+                        $desc = (string)$catRow['nome'];
+                    }
                     $qtd = max(1, (int)($part['quantidade'] ?? 1));
                     $unit = max(0.0, round((float)($part['valor_unitario'] ?? 0), 2));
+                    if ($unit <= 0 && $catRow) {
+                        $unit = (float)$catRow['preco_padrao'];
+                    }
                     if ($desc === '') {
                         continue;
                     }
+                    $custoPart = array_key_exists('custo_unitario', $part) && $part['custo_unitario'] !== null
+                        ? max(0.0, round((float)$part['custo_unitario'], 2))
+                        : ($catRow ? (float)($catRow['preco_custo'] ?? 0) : 0.0);
+
                     $validParts[] = [
+                        'catalogo_item_id' => $catItemId,
                         'descricao'        => $desc,
                         'quantidade'       => $qtd,
                         'valor_unitario'   => $unit,
-                        'custo_unitario'   => max(0.0, round((float)($part['custo_unitario'] ?? 0), 2)),
-                        'aliquota_imposto' => isset($part['aliquota_imposto']) ? (float)$part['aliquota_imposto'] : LaborPricingService::TRIBUTO_PECA_PADRAO,
+                        'custo_unitario'   => $custoPart,
+                        'aliquota_imposto' => isset($part['aliquota_imposto']) ? (float)$part['aliquota_imposto'] : ($catRow ? (float)($catRow['aliquota_tributo_aprox'] ?? LaborPricingService::TRIBUTO_PECA_PADRAO) : LaborPricingService::TRIBUTO_PECA_PADRAO),
+                        'ncm'              => $catRow ? ($catRow['ncm'] ?? null) : null,
+                        'cfop'             => $catRow ? ($catRow['cfop_interno'] ?? '5102') : null,
+                        'ean_gtin'         => $catRow ? ($catRow['ean_gtin'] ?? 'SEM GTIN') : null,
                     ];
-                    $partsSummaryLines[] = $qtd . 'x ' . $desc . ($unit > 0 ? ' (R$ ' . number_format($unit, 2, ',', '.') . ')' : '');
+                    $partsSummaryLines[] = $qtd . 'x ' . $desc
+                        . ($catRow && !empty($catRow['ncm']) ? ' [NCM ' . $catRow['ncm'] . ']' : '')
+                        . ($unit > 0 ? ' (R$ ' . number_format($unit, 2, ',', '.') . ')' : '');
                 }
             }
 
@@ -143,9 +162,16 @@ class OrdemServicoService
             foreach ($validParts as $part) {
                 if ($part['valor_unitario'] > 0) {
                     $this->repo->addBudgetItem($ordemId, 'peca', $part['descricao'], $part['quantidade'], $part['valor_unitario'], [
+                        'catalogo_item_id' => $part['catalogo_item_id'],
                         'custo_unitario'   => $part['custo_unitario'],
                         'aliquota_imposto' => $part['aliquota_imposto'],
+                        'ncm'              => $part['ncm'],
+                        'cfop'             => $part['cfop'],
+                        'ean_gtin'         => $part['ean_gtin'],
                     ]);
+                    if (!empty($part['catalogo_item_id'])) {
+                        $catalogoRepo->decrementStock((int)$part['catalogo_item_id'], (float)$part['quantidade']);
+                    }
                 }
             }
 
@@ -219,6 +245,26 @@ class OrdemServicoService
                     $meta['codigo_servico_lc116'] = (string)$catItem['codigo_servico_lc116'];
                 }
             }
+        } elseif ($tipo === 'peca' && !empty($meta['catalogo_item_id'])) {
+            $catalogoRepo = new \Modules\Vendas\Repositories\CatalogoRepository();
+            $hwItem = $catalogoRepo->findById((int)$meta['catalogo_item_id']);
+            if ($hwItem) {
+                if ($descricao === '') {
+                    $descricao = (string)$hwItem['nome'];
+                }
+                if ($valorUnitario <= 0) {
+                    $valorUnitario = (float)$hwItem['preco_padrao'];
+                }
+                if (!isset($meta['custo_unitario']) || $meta['custo_unitario'] === null) {
+                    $meta['custo_unitario'] = (float)($hwItem['preco_custo'] ?? 0);
+                }
+                if (!isset($meta['aliquota_imposto']) || $meta['aliquota_imposto'] === null) {
+                    $meta['aliquota_imposto'] = (float)($hwItem['aliquota_tributo_aprox'] ?? LaborPricingService::TRIBUTO_PECA_PADRAO);
+                }
+                $meta['ncm'] = $hwItem['ncm'] ?? null;
+                $meta['cfop'] = $hwItem['cfop_interno'] ?? '5102';
+                $meta['ean_gtin'] = $hwItem['ean_gtin'] ?? 'SEM GTIN';
+            }
         }
 
         if ($descricao === '' || $valorUnitario <= 0) {
@@ -227,6 +273,9 @@ class OrdemServicoService
 
         Database::transaction(function () use ($ordemId, $tipo, $descricao, $quantidade, $valorUnitario, $meta): void {
             $this->repo->addBudgetItem($ordemId, $tipo, $descricao, max(1, $quantidade), $valorUnitario, $meta);
+            if ($tipo === 'peca' && !empty($meta['catalogo_item_id'])) {
+                (new \Modules\Vendas\Repositories\CatalogoRepository())->decrementStock((int)$meta['catalogo_item_id'], (float)max(1, $quantidade));
+            }
             $this->repo->recalculateTotals($ordemId);
         });
     }

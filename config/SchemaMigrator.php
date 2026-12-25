@@ -17,7 +17,7 @@ final class SchemaMigrator
 
     public static function ensureIfNeeded(): void
     {
-        if (self::$checkedInProcess || !empty($_SESSION['__schema_v6_1_ready'])) {
+        if (self::$checkedInProcess || !empty($_SESSION['__schema_v6_2_ready'])) {
             return;
         }
         self::$checkedInProcess = true;
@@ -26,7 +26,7 @@ final class SchemaMigrator
             $pdo = Database::connection();
             if (self::isAlreadyMigrated($pdo)) {
                 if (session_status() === PHP_SESSION_ACTIVE) {
-                    $_SESSION['__schema_v6_1_ready'] = true;
+                    $_SESSION['__schema_v6_2_ready'] = true;
                 }
                 return;
             }
@@ -34,10 +34,10 @@ final class SchemaMigrator
             self::migrate($pdo);
 
             if (self::isAlreadyMigrated($pdo) && session_status() === PHP_SESSION_ACTIVE) {
-                $_SESSION['__schema_v6_1_ready'] = true;
+                $_SESSION['__schema_v6_2_ready'] = true;
             }
         } catch (Throwable $e) {
-            error_log('[SchemaMigrator] Aviso ao verificar/migrar schema v6.1: ' . $e->getMessage());
+            error_log('[SchemaMigrator] Aviso ao verificar/migrar schema v6.2: ' . $e->getMessage());
         }
     }
 
@@ -99,7 +99,12 @@ final class SchemaMigrator
             && self::columnExists($pdo, 'os_ordens', 'asset_id')
             && self::columnExists($pdo, 'os_ordens', 'lucro_liquido')
             && self::columnExists($pdo, 'os_orcamento_itens', 'aliquota_imposto')
-            && self::columnExists($pdo, 'os_orcamento_itens', 'custo_unitario');
+            && self::columnExists($pdo, 'os_orcamento_itens', 'custo_unitario')
+            && self::columnExists($pdo, 'os_orcamento_itens', 'catalogo_item_id')
+            && self::columnExists($pdo, 'catalogo_itens', 'plataforma')
+            && self::columnExists($pdo, 'catalogo_itens', 'ncm')
+            && self::columnExists($pdo, 'catalogo_itens', 'preco_custo')
+            && self::columnExists($pdo, 'venda_itens', 'ncm');
     }
 
     public static function migrate(?PDO $pdo = null): array
@@ -1223,6 +1228,50 @@ final class SchemaMigrator
         ];
 
         foreach ($osAdditiveCols as [$tbl, $col, $def]) {
+            if (self::tableExists($pdo, $tbl) && !self::columnExists($pdo, $tbl, $col)) {
+                try {
+                    $pdo->exec("ALTER TABLE `{$tbl}` ADD COLUMN `{$col}` {$def}");
+                    $applied[] = "ADD COLUMN {$tbl}.{$col}";
+                } catch (Throwable $e) {
+                    error_log("[SchemaMigrator] ADD COLUMN {$tbl}.{$col}: " . $e->getMessage());
+                }
+            }
+        }
+
+        // v6.2: Catálogo de Hardware (Desktop & Notebook) + Dados Fiscais completos NF-e + vínculo OS/Vendas
+        $v62AdditiveCols = [
+            ['catalogo_itens', 'plataforma', "ENUM('DESKTOP', 'NOTEBOOK', 'AMBOS', 'GERAL') NOT NULL DEFAULT 'GERAL' AFTER `tipo`"],
+            ['catalogo_itens', 'marca', "VARCHAR(80) NULL AFTER `nome`"],
+            ['catalogo_itens', 'modelo', "VARCHAR(120) NULL AFTER `marca`"],
+            ['catalogo_itens', 'ean_gtin', "VARCHAR(20) NOT NULL DEFAULT 'SEM GTIN' AFTER `codigo_sku`"],
+            ['catalogo_itens', 'ncm', "VARCHAR(10) NULL AFTER `ean_gtin`"],
+            ['catalogo_itens', 'cest', "VARCHAR(10) NULL AFTER `ncm`"],
+            ['catalogo_itens', 'cfop_interno', "VARCHAR(6) NOT NULL DEFAULT '5102' AFTER `cest`"],
+            ['catalogo_itens', 'cfop_interestadual', "VARCHAR(6) NOT NULL DEFAULT '6102' AFTER `cfop_interno`"],
+            ['catalogo_itens', 'origem_mercadoria', "TINYINT(1) NOT NULL DEFAULT 0 AFTER `cfop_interestadual`"],
+            ['catalogo_itens', 'csosn_cst', "VARCHAR(4) NOT NULL DEFAULT '102' AFTER `origem_mercadoria`"],
+            ['catalogo_itens', 'aliquota_icms', "DECIMAL(5, 2) NOT NULL DEFAULT 18.00 AFTER `csosn_cst`"],
+            ['catalogo_itens', 'aliquota_pis', "DECIMAL(5, 2) NOT NULL DEFAULT 0.65 AFTER `aliquota_icms`"],
+            ['catalogo_itens', 'aliquota_cofins', "DECIMAL(5, 2) NOT NULL DEFAULT 3.00 AFTER `aliquota_pis`"],
+            ['catalogo_itens', 'aliquota_ipi', "DECIMAL(5, 2) NOT NULL DEFAULT 0.00 AFTER `aliquota_cofins`"],
+            ['catalogo_itens', 'aliquota_tributo_aprox', "DECIMAL(5, 2) NOT NULL DEFAULT 4.00 AFTER `aliquota_ipi`"],
+            ['catalogo_itens', 'preco_custo', "DECIMAL(10, 2) NOT NULL DEFAULT 0.00 AFTER `preco_padrao`"],
+            ['catalogo_itens', 'garantia_meses', "INT NOT NULL DEFAULT 12 AFTER `estoque_atual`"],
+            ['catalogo_itens', 'fornecedor_ref', "VARCHAR(120) NULL AFTER `garantia_meses`"],
+            ['venda_itens', 'ncm', "VARCHAR(10) NULL AFTER `unidade`"],
+            ['venda_itens', 'cest', "VARCHAR(10) NULL AFTER `ncm`"],
+            ['venda_itens', 'cfop', "VARCHAR(6) NULL AFTER `cest`"],
+            ['venda_itens', 'csosn_cst', "VARCHAR(4) NULL AFTER `cfop`"],
+            ['venda_itens', 'origem_mercadoria', "TINYINT(1) NOT NULL DEFAULT 0 AFTER `csosn_cst`"],
+            ['venda_itens', 'ean_gtin', "VARCHAR(20) NULL AFTER `origem_mercadoria`"],
+            ['venda_itens', 'custo_unitario', "DECIMAL(10, 2) NOT NULL DEFAULT 0.00 AFTER `valor_unitario`"],
+            ['os_orcamento_itens', 'catalogo_item_id', "INT NULL AFTER `servico_catalogo_id`"],
+            ['os_orcamento_itens', 'ncm', "VARCHAR(10) NULL AFTER `codigo_servico_lc116`"],
+            ['os_orcamento_itens', 'cfop', "VARCHAR(6) NULL AFTER `ncm`"],
+            ['os_orcamento_itens', 'ean_gtin', "VARCHAR(20) NULL AFTER `cfop`"],
+        ];
+
+        foreach ($v62AdditiveCols as [$tbl, $col, $def]) {
             if (self::tableExists($pdo, $tbl) && !self::columnExists($pdo, $tbl, $col)) {
                 try {
                     $pdo->exec("ALTER TABLE `{$tbl}` ADD COLUMN `{$col}` {$def}");

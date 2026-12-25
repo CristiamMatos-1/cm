@@ -49,6 +49,13 @@ final class VendasService
             throw new RuntimeException('Adicione pelo menos um item (produto ou serviço) à venda.');
         }
 
+        $pdo = Database::connection();
+        $ufStmt = $pdo->prepare('SELECT estado FROM users WHERE id = :cid LIMIT 1');
+        $ufStmt->bindValue(':cid', $clienteId, PDO::PARAM_INT);
+        $ufStmt->execute();
+        $clienteUf = strtoupper(trim((string)($ufStmt->fetchColumn() ?: 'MG')));
+        $isInterestadual = $clienteUf !== '' && $clienteUf !== 'MG';
+
         $itensValidos = [];
         $subtotal = 0.0;
         foreach ($itensInput as $it) {
@@ -58,16 +65,31 @@ final class VendasService
             if ($desc === '') {
                 continue;
             }
+            $catId = !empty($it['catalogo_item_id']) ? (int)$it['catalogo_item_id'] : null;
+            $catRow = $catId ? $this->catalogoRepo->findById($catId) : null;
             $sub = round($qtd * $unit, 2);
             $subtotal += $sub;
+            $cfop = null;
+            if ($catRow && ($catRow['tipo'] ?? 'produto') === 'produto') {
+                $cfop = $isInterestadual
+                    ? (string)($catRow['cfop_interestadual'] ?: '6102')
+                    : (string)($catRow['cfop_interno'] ?: '5102');
+            }
             $itensValidos[] = [
-                'catalogo_item_id' => !empty($it['catalogo_item_id']) ? (int)$it['catalogo_item_id'] : null,
-                'tipo'             => ($it['tipo'] ?? 'produto') === 'servico' ? 'servico' : 'produto',
-                'descricao'        => $desc,
-                'unidade'          => strtoupper(substr(trim((string)($it['unidade'] ?? 'UN')), 0, 20)) ?: 'UN',
-                'quantidade'       => $qtd,
-                'valor_unitario'   => $unit,
-                'subtotal'         => $sub,
+                'catalogo_item_id'  => $catId,
+                'tipo'              => ($it['tipo'] ?? 'produto') === 'servico' ? 'servico' : 'produto',
+                'descricao'         => $desc,
+                'unidade'           => strtoupper(substr(trim((string)($it['unidade'] ?? 'UN')), 0, 20)) ?: 'UN',
+                'ncm'               => $catRow ? ($catRow['ncm'] ?: null) : null,
+                'cest'              => $catRow ? ($catRow['cest'] ?: null) : null,
+                'cfop'              => $cfop,
+                'csosn_cst'         => $catRow ? ($catRow['csosn_cst'] ?: '102') : null,
+                'origem_mercadoria' => $catRow ? (int)($catRow['origem_mercadoria'] ?? 0) : 0,
+                'ean_gtin'          => $catRow ? ($catRow['ean_gtin'] ?: 'SEM GTIN') : null,
+                'quantidade'        => $qtd,
+                'valor_unitario'    => $unit,
+                'custo_unitario'    => $catRow ? (float)($catRow['preco_custo'] ?? 0) : 0.0,
+                'subtotal'          => $sub,
             ];
         }
 
@@ -81,7 +103,6 @@ final class VendasService
         $obs = trim((string)($input['observacoes'] ?? ''));
         $forma = trim((string)($input['forma_pagamento'] ?? ''));
 
-        $pdo = Database::connection();
         $pdo->beginTransaction();
         try {
             $stmt = $pdo->prepare("
@@ -100,8 +121,15 @@ final class VendasService
             $vendaId = (int)$pdo->lastInsertId();
 
             $itStmt = $pdo->prepare("
-                INSERT INTO venda_itens (venda_id, catalogo_item_id, tipo, descricao, unidade, quantidade, valor_unitario, subtotal)
-                VALUES (:vid, :cid, :tipo, :desc, :un, :qtd, :unit, :sub)
+                INSERT INTO venda_itens (
+                    venda_id, catalogo_item_id, tipo, descricao, unidade,
+                    ncm, cest, cfop, csosn_cst, origem_mercadoria, ean_gtin,
+                    quantidade, valor_unitario, custo_unitario, subtotal
+                ) VALUES (
+                    :vid, :cid, :tipo, :desc, :un,
+                    :ncm, :cest, :cfop, :csosn_cst, :origem, :ean,
+                    :qtd, :unit, :custo, :sub
+                )
             ");
             foreach ($itensValidos as $it) {
                 $itStmt->bindValue(':vid', $vendaId, PDO::PARAM_INT);
@@ -109,8 +137,15 @@ final class VendasService
                 $itStmt->bindValue(':tipo', $it['tipo']);
                 $itStmt->bindValue(':desc', $it['descricao']);
                 $itStmt->bindValue(':un', $it['unidade']);
+                $itStmt->bindValue(':ncm', $it['ncm']);
+                $itStmt->bindValue(':cest', $it['cest']);
+                $itStmt->bindValue(':cfop', $it['cfop']);
+                $itStmt->bindValue(':csosn_cst', $it['csosn_cst']);
+                $itStmt->bindValue(':origem', $it['origem_mercadoria'], PDO::PARAM_INT);
+                $itStmt->bindValue(':ean', $it['ean_gtin']);
                 $itStmt->bindValue(':qtd', number_format($it['quantidade'], 2, '.', ''));
                 $itStmt->bindValue(':unit', number_format($it['valor_unitario'], 2, '.', ''));
+                $itStmt->bindValue(':custo', number_format($it['custo_unitario'], 2, '.', ''));
                 $itStmt->bindValue(':sub', number_format($it['subtotal'], 2, '.', ''));
                 $itStmt->execute();
 
@@ -248,6 +283,14 @@ final class VendasService
             throw new RuntimeException('Vendas já pagas ou entregues não podem ser editadas.');
         }
 
+        $clienteId = (int)($input['cliente_id'] ?? $venda['cliente_id']);
+        $pdo = Database::connection();
+        $ufStmt = $pdo->prepare('SELECT estado FROM users WHERE id = :cid LIMIT 1');
+        $ufStmt->bindValue(':cid', $clienteId, PDO::PARAM_INT);
+        $ufStmt->execute();
+        $clienteUf = strtoupper(trim((string)($ufStmt->fetchColumn() ?: 'MG')));
+        $isInterestadual = $clienteUf !== '' && $clienteUf !== 'MG';
+
         $itensInput = $input['itens'] ?? [];
         $itensValidos = [];
         $subtotal = 0.0;
@@ -258,16 +301,31 @@ final class VendasService
             if ($desc === '') {
                 continue;
             }
+            $catId = !empty($it['catalogo_item_id']) ? (int)$it['catalogo_item_id'] : null;
+            $catRow = $catId ? $this->catalogoRepo->findById($catId) : null;
             $sub = round($qtd * $unit, 2);
             $subtotal += $sub;
+            $cfop = null;
+            if ($catRow && ($catRow['tipo'] ?? 'produto') === 'produto') {
+                $cfop = $isInterestadual
+                    ? (string)($catRow['cfop_interestadual'] ?: '6102')
+                    : (string)($catRow['cfop_interno'] ?: '5102');
+            }
             $itensValidos[] = [
-                'catalogo_item_id' => !empty($it['catalogo_item_id']) ? (int)$it['catalogo_item_id'] : null,
-                'tipo'             => ($it['tipo'] ?? 'produto') === 'servico' ? 'servico' : 'produto',
-                'descricao'        => $desc,
-                'unidade'          => strtoupper(substr(trim((string)($it['unidade'] ?? 'UN')), 0, 20)) ?: 'UN',
-                'quantidade'       => $qtd,
-                'valor_unitario'   => $unit,
-                'subtotal'         => $sub,
+                'catalogo_item_id'  => $catId,
+                'tipo'              => ($it['tipo'] ?? 'produto') === 'servico' ? 'servico' : 'produto',
+                'descricao'         => $desc,
+                'unidade'           => strtoupper(substr(trim((string)($it['unidade'] ?? 'UN')), 0, 20)) ?: 'UN',
+                'ncm'               => $catRow ? ($catRow['ncm'] ?: null) : null,
+                'cest'              => $catRow ? ($catRow['cest'] ?: null) : null,
+                'cfop'              => $cfop,
+                'csosn_cst'         => $catRow ? ($catRow['csosn_cst'] ?: '102') : null,
+                'origem_mercadoria' => $catRow ? (int)($catRow['origem_mercadoria'] ?? 0) : 0,
+                'ean_gtin'          => $catRow ? ($catRow['ean_gtin'] ?: 'SEM GTIN') : null,
+                'quantidade'        => $qtd,
+                'valor_unitario'    => $unit,
+                'custo_unitario'    => $catRow ? (float)($catRow['preco_custo'] ?? 0) : 0.0,
+                'subtotal'          => $sub,
             ];
         }
         if (empty($itensValidos) || $subtotal <= 0) {
@@ -278,9 +336,7 @@ final class VendasService
         $total = max(0.01, round($subtotal - $desconto, 2));
         $obs = trim((string)($input['observacoes'] ?? ''));
         $forma = trim((string)($input['forma_pagamento'] ?? ''));
-        $clienteId = (int)($input['cliente_id'] ?? $venda['cliente_id']);
 
-        $pdo = Database::connection();
         $pdo->beginTransaction();
         try {
             $stmt = $pdo->prepare("
@@ -307,8 +363,15 @@ final class VendasService
             $del->execute();
 
             $itStmt = $pdo->prepare("
-                INSERT INTO venda_itens (venda_id, catalogo_item_id, tipo, descricao, unidade, quantidade, valor_unitario, subtotal)
-                VALUES (:vid, :cid, :tipo, :desc, :un, :qtd, :unit, :sub)
+                INSERT INTO venda_itens (
+                    venda_id, catalogo_item_id, tipo, descricao, unidade,
+                    ncm, cest, cfop, csosn_cst, origem_mercadoria, ean_gtin,
+                    quantidade, valor_unitario, custo_unitario, subtotal
+                ) VALUES (
+                    :vid, :cid, :tipo, :desc, :un,
+                    :ncm, :cest, :cfop, :csosn_cst, :origem, :ean,
+                    :qtd, :unit, :custo, :sub
+                )
             ");
             foreach ($itensValidos as $it) {
                 $itStmt->bindValue(':vid', $vendaId, PDO::PARAM_INT);
@@ -316,8 +379,15 @@ final class VendasService
                 $itStmt->bindValue(':tipo', $it['tipo']);
                 $itStmt->bindValue(':desc', $it['descricao']);
                 $itStmt->bindValue(':un', $it['unidade']);
+                $itStmt->bindValue(':ncm', $it['ncm']);
+                $itStmt->bindValue(':cest', $it['cest']);
+                $itStmt->bindValue(':cfop', $it['cfop']);
+                $itStmt->bindValue(':csosn_cst', $it['csosn_cst']);
+                $itStmt->bindValue(':origem', $it['origem_mercadoria'], PDO::PARAM_INT);
+                $itStmt->bindValue(':ean', $it['ean_gtin']);
                 $itStmt->bindValue(':qtd', number_format($it['quantidade'], 2, '.', ''));
                 $itStmt->bindValue(':unit', number_format($it['valor_unitario'], 2, '.', ''));
+                $itStmt->bindValue(':custo', number_format($it['custo_unitario'], 2, '.', ''));
                 $itStmt->bindValue(':sub', number_format($it['subtotal'], 2, '.', ''));
                 $itStmt->execute();
             }

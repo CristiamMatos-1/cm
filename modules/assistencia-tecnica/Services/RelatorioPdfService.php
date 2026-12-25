@@ -50,8 +50,18 @@ class RelatorioPdfService
             $partRowsHtml = '<tr><td colspan="4" class="center">Nenhuma peça ou hardware faturado nesta OS.</td></tr>';
         } else {
             foreach ($partItems as $it) {
+                $fiscalPart = [];
+                if (!empty($it['ncm'])) {
+                    $fiscalPart[] = 'NCM: ' . Security::esc((string)$it['ncm']);
+                }
+                if (!empty($it['cfop'])) {
+                    $fiscalPart[] = 'CFOP: ' . Security::esc((string)$it['cfop']);
+                }
+                $fiscalPartHtml = !empty($fiscalPart)
+                    ? '<br><small style="color:#475569;">' . implode(' · ', $fiscalPart) . '</small>'
+                    : '';
                 $partRowsHtml .= '<tr>'
-                    . '<td>' . Security::esc($it['descricao']) . '</td>'
+                    . '<td>' . Security::esc($it['descricao']) . $fiscalPartHtml . '</td>'
                     . '<td class="center">' . (int)$it['quantidade'] . '</td>'
                     . '<td class="num">' . UI::money($it['valor_unitario']) . '</td>'
                     . '<td class="num">' . UI::money($it['subtotal']) . '</td>'

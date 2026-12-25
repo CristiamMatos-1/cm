@@ -187,6 +187,7 @@ class AssistenciaController extends ModuleController
     public function nova(): void
     {
         AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN, AuthMiddleware::ROLE_TECNICO]);
+        $catalogoRepo = new \Modules\Vendas\Repositories\CatalogoRepository();
 
         $this->renderModuleView('nova', [
             'title'             => 'Abrir Ordem de Serviço — Computador / Notebook',
@@ -195,6 +196,7 @@ class AssistenciaController extends ModuleController
             'checklistItems'    => OrdemServicoService::CHECKLIST_ITEMS,
             'selectedClienteId' => (int)($_GET['cliente_id'] ?? 0),
             'laborCatalog'      => $this->repo->listLaborCatalog(true),
+            'hardwareCatalog'   => $catalogoRepo->listHardwareForOs(),
             'isAdmin'           => AuthMiddleware::isAdmin(),
             'codigosLc116'      => LaborPricingService::CODIGOS_LC116,
             'issPadrao'         => LaborPricingService::ISS_NOVA_LIMA_PADRAO,
@@ -264,6 +266,7 @@ class AssistenciaController extends ModuleController
 
         $usouPecas = !empty($_POST['usou_pecas']);
         $hardwareItems = [];
+        $pecaCatIds = $_POST['peca_catalogo_id'] ?? [];
         $pecaDescs = $_POST['peca_descricao'] ?? [];
         $pecaQtds = $_POST['peca_quantidade'] ?? [];
         $pecaValores = $_POST['peca_valor'] ?? [];
@@ -272,15 +275,19 @@ class AssistenciaController extends ModuleController
         if ($usouPecas && is_array($pecaDescs)) {
             foreach ($pecaDescs as $idx => $desc) {
                 $cleanDesc = Security::sanitizeInput((string)$desc);
+                $hwCatId = !empty($pecaCatIds[$idx]) ? (int)$pecaCatIds[$idx] : null;
                 $qtd = max(1, (int)($pecaQtds[$idx] ?? 1));
                 $val = max(0.0, Security::parseMoney((string)($pecaValores[$idx] ?? '0')));
-                $custoPeca = ($isAdmin && isset($pecaCustos[$idx])) ? max(0.0, Security::parseMoney((string)$pecaCustos[$idx])) : 0.0;
-                if ($cleanDesc !== '') {
+                $custoPeca = ($isAdmin && isset($pecaCustos[$idx]) && trim((string)$pecaCustos[$idx]) !== '')
+                    ? max(0.0, Security::parseMoney((string)$pecaCustos[$idx]))
+                    : null;
+                if ($cleanDesc !== '' || $hwCatId) {
                     $hardwareItems[] = [
-                        'descricao'      => $cleanDesc,
-                        'quantidade'     => $qtd,
-                        'valor_unitario' => $val,
-                        'custo_unitario' => $custoPeca,
+                        'catalogo_item_id' => $hwCatId,
+                        'descricao'        => $cleanDesc,
+                        'quantidade'       => $qtd,
+                        'valor_unitario'   => $val,
+                        'custo_unitario'   => $custoPeca,
                     ];
                 }
             }
@@ -372,6 +379,10 @@ class AssistenciaController extends ModuleController
             );
         }
 
+        $hardwareCatalog = $isStaff
+            ? (new \Modules\Vendas\Repositories\CatalogoRepository())->listHardwareForOs((string)($os['tipo_equipamento'] ?? 'notebook'))
+            : [];
+
         $this->renderModuleView('ver', [
             'title'            => 'OS ' . $os['codigo_os'],
             'os'               => $os,
@@ -380,6 +391,7 @@ class AssistenciaController extends ModuleController
             'itens'            => $itens,
             'resumoFinanceiro' => $resumoFinanceiro,
             'laborCatalog'     => $isStaff ? $this->repo->listLaborCatalog(true) : [],
+            'hardwareCatalog'  => $hardwareCatalog,
             'codigosLc116'     => LaborPricingService::CODIGOS_LC116,
             'issPadrao'        => LaborPricingService::ISS_NOVA_LIMA_PADRAO,
             'federalPadrao'    => LaborPricingService::FEDERAL_SERVICO_PADRAO,
@@ -460,6 +472,7 @@ class AssistenciaController extends ModuleController
         $tipo = (string)($_POST['tipo'] ?? 'mao_obra');
         $meta = [
             'servico_catalogo_id'  => !empty($_POST['servico_catalogo_id']) ? (int)$_POST['servico_catalogo_id'] : null,
+            'catalogo_item_id'     => !empty($_POST['catalogo_item_id']) ? (int)$_POST['catalogo_item_id'] : null,
             'aliquota_iss'         => isset($_POST['aliquota_iss']) && trim((string)$_POST['aliquota_iss']) !== '' ? Security::parseMoney((string)$_POST['aliquota_iss']) : null,
             'aliquota_federal'     => isset($_POST['aliquota_federal']) && trim((string)$_POST['aliquota_federal']) !== '' ? Security::parseMoney((string)$_POST['aliquota_federal']) : null,
             'codigo_servico_lc116' => Security::sanitizeInput((string)($_POST['codigo_servico_lc116'] ?? '')),
@@ -477,7 +490,7 @@ class AssistenciaController extends ModuleController
                 Security::parseMoney($_POST['valor_unitario'] ?? '0'),
                 $meta
             );
-            $this->flash('success', $tipo === 'mao_obra' ? 'Serviço de mão de obra adicionado à OS!' : 'Peça / hardware adicionado à OS!');
+            $this->flash('success', $tipo === 'mao_obra' ? 'Serviço de mão de obra adicionado à OS!' : 'Hardware / peça adicionado à OS com ficha NF-e!');
         } catch (\Throwable $e) {
             $this->flash('error', $e->getMessage());
         }

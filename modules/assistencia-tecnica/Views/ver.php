@@ -252,6 +252,11 @@ use app\Helpers\UI;
                                     <tr>
                                         <td class="px-3 py-2.5 font-medium text-gray-900">
                                             <?= Security::esc($it['descricao']) ?>
+                                            <?php if (!empty($it['ncm'])): ?>
+                                                <div class="text-[11px] font-mono text-amber-900">
+                                                    NCM: <?= Security::esc($it['ncm']) ?><?= !empty($it['cfop']) ? ' · CFOP: ' . Security::esc($it['cfop']) : '' ?>
+                                                </div>
+                                            <?php endif; ?>
                                             <?php if (!empty($isAdmin) && (float)($it['custo_unitario'] ?? 0) > 0): ?>
                                                 <div class="text-[11px] text-emerald-700 font-semibold">Custo Peça (Admin): <?= UI::money((float)$it['custo_unitario'] * (int)$it['quantidade']) ?></div>
                                             <?php endif; ?>
@@ -356,8 +361,23 @@ use app\Helpers\UI;
                 </div>
                 <?php endif; ?>
 
-                <!-- Adicionar Novo Item Separado de Mão de Obra ou Peça -->
-                <?php if ($isStaff): ?>
+                <!-- Adicionar Novo Item Separado de Mão de Obra ou Peça / Hardware -->
+                <?php if ($isStaff):
+                    $verHwCatalogForJs = [];
+                    foreach (($hardwareCatalog ?? []) as $hw) {
+                        $hwRow = [
+                            'id'           => (int)$hw['id'],
+                            'plataforma'   => strtoupper((string)($hw['plataforma'] ?? 'AMBOS')),
+                            'nome'         => (string)$hw['nome'],
+                            'preco_padrao' => (float)$hw['preco_padrao'],
+                            'ncm'          => (string)($hw['ncm'] ?? ''),
+                        ];
+                        if (!empty($isAdmin)) {
+                            $hwRow['preco_custo'] = (float)($hw['preco_custo'] ?? 0);
+                        }
+                        $verHwCatalogForJs[] = $hwRow;
+                    }
+                ?>
                 <form action="<?= BASE_URL ?>/m/assistencia-tecnica/adicionarItem/<?= (int)$os['id'] ?>" method="POST" id="form-add-os-item" class="space-y-2.5 pt-3 border-t">
                     <input type="hidden" name="csrf_token" value="<?= Security::esc($csrf_token) ?>">
                     <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
@@ -370,6 +390,14 @@ use app\Helpers\UI;
                             <?php foreach ($verCatalogForJs as $srv): ?>
                                 <option value="<?= (int)$srv['id'] ?>">
                                     [<?= Security::esc($srv['categoria']) ?>] <?= Security::esc($srv['nome']) ?> — R$ <?= number_format($srv['valor_padrao'], 2, ',', '.') ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                        <select name="catalogo_item_id" id="ver-item-hw-catalog" class="hidden sm:col-span-9 px-2 py-2 text-xs border border-purple-200 rounded-lg bg-purple-50/40">
+                            <option value="">— Selecionar do Catálogo de Hardware Desktop/Notebook + NF-e (ou digite abaixo) —</option>
+                            <?php foreach ($verHwCatalogForJs as $hw): ?>
+                                <option value="<?= (int)$hw['id'] ?>">
+                                    [<?= Security::esc($hw['plataforma']) ?>] <?= Security::esc($hw['nome']) ?><?= $hw['ncm'] ? ' (NCM ' . Security::esc($hw['ncm']) . ')' : '' ?> — R$ <?= number_format($hw['preco_padrao'], 2, ',', '.') ?>
                                 </option>
                             <?php endforeach; ?>
                         </select>
@@ -399,12 +427,16 @@ use app\Helpers\UI;
                 </form>
                 <script>
                 (function () {
-                    const isAdmin = <?= !empty($isAdmin) ? 'true' : 'false' ?>;
                     const catList = <?= json_encode($verCatalogForJs, JSON_UNESCAPED_UNICODE) ?>;
+                    const hwList = <?= json_encode($verHwCatalogForJs, JSON_UNESCAPED_UNICODE) ?>;
                     const catMap = {};
                     catList.forEach((c) => { catMap[String(c.id)] = c; });
+                    const hwMap = {};
+                    hwList.forEach((h) => { hwMap[String(h.id)] = h; });
+
                     const selTipo = document.getElementById('ver-item-tipo');
                     const selCat = document.getElementById('ver-item-catalog');
+                    const selHw = document.getElementById('ver-item-hw-catalog');
                     const fDesc = document.getElementById('ver-item-desc');
                     const fVal = document.getElementById('ver-item-valor');
                     const fIss = document.getElementById('ver-item-iss');
@@ -416,7 +448,10 @@ use app\Helpers\UI;
                         if (selTipo.value === 'peca') {
                             selCat.classList.add('hidden');
                             selCat.value = '';
+                            selHw.classList.remove('hidden');
                         } else {
+                            selHw.classList.add('hidden');
+                            selHw.value = '';
                             selCat.classList.remove('hidden');
                         }
                     });
@@ -432,6 +467,18 @@ use app\Helpers\UI;
                         <?php if (!empty($isAdmin)): ?>
                         if (fCusto && it.custo_operacional !== undefined) {
                             fCusto.value = Number(it.custo_operacional).toFixed(2).replace('.', ',');
+                        }
+                        <?php endif; ?>
+                    });
+
+                    selHw?.addEventListener('change', () => {
+                        const hw = hwMap[String(selHw.value)];
+                        if (!hw) return;
+                        if (fDesc) fDesc.value = hw.nome;
+                        if (fVal) fVal.value = Number(hw.preco_padrao).toFixed(2).replace('.', ',');
+                        <?php if (!empty($isAdmin)): ?>
+                        if (fCusto && hw.preco_custo !== undefined) {
+                            fCusto.value = Number(hw.preco_custo).toFixed(2).replace('.', ',');
                         }
                         <?php endif; ?>
                     });

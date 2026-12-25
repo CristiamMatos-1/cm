@@ -355,7 +355,11 @@ class OrdemServicoRepository
         $subtotal = round($quantidade * $valorUnitario, 2);
 
         $servicoCatalogoId = !empty($meta['servico_catalogo_id']) ? (int)$meta['servico_catalogo_id'] : null;
+        $catalogoItemId = !empty($meta['catalogo_item_id']) ? (int)$meta['catalogo_item_id'] : null;
         $custoUnitario = max(0.0, round((float)($meta['custo_unitario'] ?? 0), 2));
+        $ncm = !empty($meta['ncm']) ? substr(trim((string)$meta['ncm']), 0, 10) : null;
+        $cfop = !empty($meta['cfop']) ? substr(trim((string)$meta['cfop']), 0, 6) : null;
+        $eanGtin = !empty($meta['ean_gtin']) ? substr(trim((string)$meta['ean_gtin']), 0, 20) : null;
 
         if ($tipo === 'mao_obra') {
             $aliqIss = isset($meta['aliquota_iss'])
@@ -379,17 +383,18 @@ class OrdemServicoRepository
 
         $stmt = $this->db->prepare("
             INSERT INTO os_orcamento_itens (
-                ordem_id, servico_catalogo_id, tipo, descricao, quantidade, valor_unitario,
+                ordem_id, servico_catalogo_id, catalogo_item_id, tipo, descricao, quantidade, valor_unitario,
                 custo_unitario, aliquota_iss, aliquota_federal, aliquota_imposto, valor_imposto,
-                codigo_servico_lc116, subtotal
+                codigo_servico_lc116, ncm, cfop, ean_gtin, subtotal
             ) VALUES (
-                :ordem_id, :servico_catalogo_id, :tipo, :descricao, :quantidade, :valor_unitario,
+                :ordem_id, :servico_catalogo_id, :catalogo_item_id, :tipo, :descricao, :quantidade, :valor_unitario,
                 :custo_unitario, :aliquota_iss, :aliquota_federal, :aliquota_imposto, :valor_imposto,
-                :codigo_servico_lc116, :subtotal
+                :codigo_servico_lc116, :ncm, :cfop, :ean_gtin, :subtotal
             )
         ");
         $stmt->bindValue(':ordem_id', $ordemId, PDO::PARAM_INT);
         $stmt->bindValue(':servico_catalogo_id', $servicoCatalogoId, $servicoCatalogoId !== null ? PDO::PARAM_INT : PDO::PARAM_NULL);
+        $stmt->bindValue(':catalogo_item_id', $catalogoItemId, $catalogoItemId !== null ? PDO::PARAM_INT : PDO::PARAM_NULL);
         $stmt->bindValue(':tipo', $tipo);
         $stmt->bindValue(':descricao', $descricao);
         $stmt->bindValue(':quantidade', $quantidade, PDO::PARAM_INT);
@@ -400,6 +405,9 @@ class OrdemServicoRepository
         $stmt->bindValue(':aliquota_imposto', $aliqImp);
         $stmt->bindValue(':valor_imposto', $valorImposto);
         $stmt->bindValue(':codigo_servico_lc116', $codigoLc116);
+        $stmt->bindValue(':ncm', $ncm);
+        $stmt->bindValue(':cfop', $cfop);
+        $stmt->bindValue(':ean_gtin', $eanGtin);
         $stmt->bindValue(':subtotal', $subtotal);
         $stmt->execute();
         return (int)$this->db->lastInsertId();

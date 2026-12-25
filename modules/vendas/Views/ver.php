@@ -68,7 +68,19 @@ $isPaid = in_array($venda['status'] ?? '', ['paga', 'entregue'], true);
                     <?php foreach ($itens as $it): ?>
                     <tr>
                         <td class="px-4 py-2.5 text-xs uppercase font-bold text-gray-500"><?= $it['tipo'] === 'servico' ? 'Serviço' : 'Produto' ?></td>
-                        <td class="px-4 py-2.5 font-medium text-gray-900"><?= Security::esc($it['descricao']) ?></td>
+                        <td class="px-4 py-2.5 font-medium text-gray-900">
+                            <?= Security::esc($it['descricao']) ?>
+                            <?php if (!empty($it['ncm'])): ?>
+                                <div class="text-[11px] font-mono text-amber-900 mt-0.5">
+                                    NCM: <?= Security::esc($it['ncm']) ?>
+                                    <?= !empty($it['cest']) ? (' · CEST: ' . Security::esc($it['cest'])) : '' ?>
+                                    <?= !empty($it['cfop']) ? (' · CFOP: ' . Security::esc($it['cfop'])) : '' ?>
+                                    <?= !empty($it['csosn_cst']) ? (' · CSOSN: ' . Security::esc($it['csosn_cst'])) : '' ?>
+                                    · Origem: <?= (int)($it['origem_mercadoria'] ?? 0) ?>
+                                    · <?= Security::esc($it['ean_gtin'] ?? 'SEM GTIN') ?>
+                                </div>
+                            <?php endif; ?>
+                        </td>
                         <td class="px-4 py-2.5 text-center text-xs"><?= rtrim(rtrim(number_format((float)$it['quantidade'], 2, ',', '.'), '0'), ',') ?> <?= Security::esc($it['unidade']) ?></td>
                         <td class="px-4 py-2.5 text-right"><?= UI::money($it['valor_unitario']) ?></td>
                         <td class="px-4 py-2.5 text-right font-bold"><?= UI::money($it['subtotal']) ?></td>
