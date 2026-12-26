@@ -6,7 +6,9 @@ namespace Modules\Vendas\Controllers;
 use app\Helpers\DocumentValidator;
 use app\Helpers\Security;
 use app\Helpers\UI;
+use app\Services\AuditLogService;
 use app\Services\DocumentPrintService;
+use app\Services\MercadoLivrePriceService;
 use Config\AuthMiddleware;
 use Config\Env;
 use Config\ModuleController;
@@ -442,6 +444,31 @@ final class VendasController extends ModuleController
         $this->json(['ok' => true, 'is_admin' => $isAdmin, 'pesquisa' => $res]);
     }
 
+    /**
+     * Endpoint GET JSON para pesquisa e referência de preços no Mercado Livre Brasil (MLB).
+     * Utilizado nos módulos de Vendas & Catálogo, Orçamentos e Serviços Avulsos.
+     */
+    public function pesquisarMercadoLivre(): void
+    {
+        AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN, AuthMiddleware::ROLE_TECNICO, AuthMiddleware::ROLE_ENGENHEIRO]);
+        $src = $_SERVER['REQUEST_METHOD'] === 'POST' ? $_POST : $_GET;
+        $termo = Security::sanitizeInput((string)($src['q'] ?? ($src['termo'] ?? ($src['nome'] ?? ''))));
+        $plataforma = Security::sanitizeInput((string)($src['plataforma'] ?? ''));
+
+        if ($termo === '') {
+            $this->json(['ok' => false, 'message' => 'Informe o produto, peça ou equipamento para pesquisar no Mercado Livre.'], 422);
+        }
+
+        $mlService = new MercadoLivrePriceService();
+        $res = $mlService->pesquisar($termo, $plataforma);
+
+        $this->json([
+            'ok'       => true,
+            'is_admin' => AuthMiddleware::isAdmin(),
+            'pesquisa' => $res,
+        ]);
+    }
+
     private function extractCatalogoPostData(bool $isAdmin, ?array $existing = null): array
     {
         $nome = Security::sanitizeInput($_POST['nome'] ?? '');
@@ -474,6 +501,12 @@ final class VendasController extends ModuleController
             }
         }
 
+        $mlMinRaw = trim((string)($_POST['ml_preco_min'] ?? ''));
+        $mlMedRaw = trim((string)($_POST['ml_preco_medio'] ?? ''));
+        $mlMaxRaw = trim((string)($_POST['ml_preco_max'] ?? ''));
+        $mlUrl = trim((string)($_POST['ml_url_referencia'] ?? ($existing['ml_url_referencia'] ?? '')));
+        $mlDt = trim((string)($_POST['ml_consultado_em'] ?? ($existing['ml_consultado_em'] ?? '')));
+
         return [
             'tipo'                   => $tipo,
             'plataforma'             => $plataforma,
@@ -502,6 +535,14 @@ final class VendasController extends ModuleController
             'estoque_atual'          => (int)($_POST['estoque_atual'] ?? 0),
             'garantia_meses'         => (int)($_POST['garantia_meses'] ?? 12),
             'fornecedor_ref'         => Security::sanitizeInput($_POST['fornecedor_ref'] ?? ''),
+            'ml_preco_min'           => $mlMinRaw !== '' ? Security::parseMoney($mlMinRaw) : ($existing['ml_preco_min'] ?? null),
+            'ml_preco_medio'         => $mlMedRaw !== '' ? Security::parseMoney($mlMedRaw) : ($existing['ml_preco_medio'] ?? null),
+            'ml_preco_max'           => $mlMaxRaw !== '' ? Security::parseMoney($mlMaxRaw) : ($existing['ml_preco_max'] ?? null),
+            'ml_url_referencia'      => $mlUrl !== '' ? $mlUrl : null,
+            'ml_consultado_em'       => $mlDt !== '' ? $mlDt : null,
+            'margem_lucro_padrao'    => isset($_POST['margem_lucro_padrao']) && $_POST['margem_lucro_padrao'] !== ''
+                ? Security::parseMoney((string)$_POST['margem_lucro_padrao'])
+                : (float)($existing['margem_lucro_padrao'] ?? 30.00),
         ];
     }
 
@@ -523,9 +564,11 @@ final class VendasController extends ModuleController
         if ($id > 0) {
             $data['ativo'] = $existing ? (int)$existing['ativo'] : 1;
             $this->catalogoRepo->update($id, $data);
+            AuditLogService::registrar('vendas_catalogo', 'atualizar_item', 'catalogo_itens', $id, 'Atualizado item do catálogo: ' . $data['nome'], ['preco_padrao' => $data['preco_padrao'], 'ncm' => $data['ncm']]);
             $this->flash('success', 'Item atualizado no catálogo com ficha fiscal NF-e!');
         } else {
-            $this->catalogoRepo->create($data);
+            $newId = $this->catalogoRepo->create($data);
+            AuditLogService::registrar('vendas_catalogo', 'criar_item', 'catalogo_itens', $newId, 'Novo item no catálogo: ' . $data['nome'], ['preco_padrao' => $data['preco_padrao'], 'ncm' => $data['ncm']]);
             $this->flash('success', 'Novo item cadastrado no catálogo unificado (disponível em Vendas e OS)!');
         }
         $this->redirect('/m/vendas/catalogo');
@@ -536,6 +579,7 @@ final class VendasController extends ModuleController
         AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN]);
         $this->requirePost();
         $this->catalogoRepo->toggleActive((int)$id);
+        AuditLogService::registrar('vendas_catalogo', 'alternar_status', 'catalogo_itens', (int)$id, 'Status ativo/inativo alterado no catálogo #' . (int)$id);
         $this->flash('success', 'Status do item alterado.');
         $this->redirect('/m/vendas/catalogo');
     }
@@ -545,6 +589,7 @@ final class VendasController extends ModuleController
         AuthMiddleware::requireRoles([AuthMiddleware::ROLE_ADMIN]);
         $this->requirePost();
         if ($this->catalogoRepo->delete((int)$id)) {
+            AuditLogService::registrar('vendas_catalogo', 'excluir_item', 'catalogo_itens', (int)$id, 'Item removido do catálogo #' . (int)$id);
             $this->flash('success', 'Item removido do catálogo.');
         } else {
             $this->flash('error', 'Item não encontrado.');

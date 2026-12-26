@@ -65,11 +65,17 @@ $platBadge = [
 
         <form action="<?= BASE_URL ?>/m/vendas/salvarItemCatalogo" method="POST" id="form-catalogo-hardware" class="space-y-5 text-xs">
             <input type="hidden" name="csrf_token" value="<?= $csrf ?>">
+            <input type="hidden" name="ml_preco_min" id="hw-ml-min" value="<?= Security::esc((string)($editItem['ml_preco_min'] ?? '')) ?>">
+            <input type="hidden" name="ml_preco_medio" id="hw-ml-med" value="<?= Security::esc((string)($editItem['ml_preco_medio'] ?? '')) ?>">
+            <input type="hidden" name="ml_preco_max" id="hw-ml-max" value="<?= Security::esc((string)($editItem['ml_preco_max'] ?? '')) ?>">
+            <input type="hidden" name="ml_url_referencia" id="hw-ml-url" value="<?= Security::esc((string)($editItem['ml_url_referencia'] ?? '')) ?>">
+            <input type="hidden" name="ml_consultado_em" id="hw-ml-dt" value="<?= Security::esc((string)($editItem['ml_consultado_em'] ?? '')) ?>">
+            <input type="hidden" name="margem_lucro_padrao" id="hw-ml-margem" value="<?= Security::esc((string)($editItem['margem_lucro_padrao'] ?? '30.00')) ?>">
             <?php if ($isEditing): ?>
                 <input type="hidden" name="id" value="<?= (int)$editItem['id'] ?>">
             <?php endif; ?>
 
-            <!-- Bloco 1: Identificação + Botão Busca Automática -->
+            <!-- Bloco 1: Identificação + Botões de Pesquisa Mercado Livre & NF-e -->
             <div class="grid grid-cols-1 md:grid-cols-12 gap-3">
                 <div class="md:col-span-2">
                     <label class="block font-semibold text-gray-700 mb-1">Tipo *</label>
@@ -86,15 +92,18 @@ $platBadge = [
                         <?php endforeach; ?>
                     </select>
                 </div>
-                <div class="md:col-span-5">
+                <div class="md:col-span-4">
                     <label class="block font-semibold text-gray-700 mb-1">Nome do Hardware / Produto *</label>
                     <input type="text" id="hw-nome" name="nome" required value="<?= Security::esc($editItem['nome'] ?? '') ?>"
                            placeholder="Ex.: SSD NVMe 1TB Kingston / Memória DDR4 16GB Notebook / RTX 4060"
                            class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-corpBlue-500">
                 </div>
-                <div class="md:col-span-3 flex items-end">
-                    <button type="button" id="btn-buscar-mercado-hw" class="w-full px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold shadow-sm">
-                        <i class="fas fa-search-dollar mr-1.5"></i> Buscar Preço de Mercado &amp; NF-e
+                <div class="md:col-span-4 flex flex-col sm:flex-row items-stretch sm:items-end gap-2">
+                    <button type="button" id="btn-pesquisar-ml-catalogo" class="flex-1 px-3 py-2 rounded-lg bg-amber-400 hover:bg-amber-500 text-slate-950 font-extrabold shadow-sm whitespace-nowrap">
+                        <i class="fas fa-shopping-bag mr-1"></i> Pesquisar Preço no Mercado Livre
+                    </button>
+                    <button type="button" id="btn-buscar-mercado-hw" class="px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold shadow-sm whitespace-nowrap" title="Preencher ficha fiscal NF-e e custo estimado">
+                        <i class="fas fa-file-invoice mr-1"></i> NF-e Auto
                     </button>
                 </div>
 
@@ -383,6 +392,17 @@ $platBadge = [
                         <td class="px-4 py-3 text-right font-bold text-gray-900 whitespace-nowrap">
                             <?= UI::money($preco) ?>
                             <div class="text-[10px] text-gray-400 font-normal">/ <?= Security::esc($it['unidade']) ?></div>
+                            <?php if (!empty($it['ml_preco_medio']) && !empty($it['ml_consultado_em'])): ?>
+                                <div class="mt-1 text-[10px] font-normal text-amber-700">
+                                    <?php if (!empty($it['ml_url_referencia'])): ?>
+                                        <a href="<?= Security::esc($it['ml_url_referencia']) ?>" target="_blank" rel="noopener noreferrer" class="hover:underline" title="Última consulta Mercado Livre: <?= UI::date($it['ml_consultado_em'], true) ?>">
+                                            <i class="fas fa-shopping-bag mr-0.5"></i> ML Méd: <?= UI::money($it['ml_preco_medio']) ?>
+                                        </a>
+                                    <?php else: ?>
+                                        <i class="fas fa-shopping-bag mr-0.5"></i> ML Méd: <?= UI::money($it['ml_preco_medio']) ?>
+                                    <?php endif; ?>
+                                </div>
+                            <?php endif; ?>
                         </td>
                         <?php if ($isAdmin): ?>
                         <td class="px-4 py-3 text-right text-xs whitespace-nowrap">
@@ -557,6 +577,34 @@ $platBadge = [
         <?php if ($isAdmin): ?>
         if (fCusto && p.preco_custo_estimado !== undefined) fCusto.value = fmtInput(p.preco_custo_estimado);
         <?php endif; ?>
+    });
+
+    document.getElementById('btn-pesquisar-ml-catalogo')?.addEventListener('click', () => {
+        if (typeof window.openMercadoLivreModal !== 'function') return;
+        window.openMercadoLivreModal({
+            termo: (fNome?.value || '').trim(),
+            plataforma: fPlat?.value || '',
+            decimalFormat: 'br',
+            defaultMargin: Number(document.getElementById('hw-ml-margem')?.value || 0),
+            targetPriceInput: fPreco,
+            targetDescInput: fNome,
+            onApply: (payload) => {
+                const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+                setVal('hw-ml-min', Number(payload.menor_preco || 0).toFixed(2));
+                setVal('hw-ml-med', Number(payload.preco_medio || 0).toFixed(2));
+                setVal('hw-ml-max', Number(payload.maior_preco || 0).toFixed(2));
+                setVal('hw-ml-url', payload.url_referencia || '');
+                setVal('hw-ml-dt', payload.consultado_em || '');
+                setVal('hw-ml-margem', Number(payload.margem_pct || 0).toFixed(2));
+                if (payload.fiscal_sugerido) {
+                    const fs = payload.fiscal_sugerido;
+                    if (fNcm && !fNcm.value && fs.ncm) fNcm.value = fs.ncm;
+                    if (fCest && !fCest.value && fs.cest) fCest.value = fs.cest;
+                    if (fCat && !fCat.value && fs.categoria_sugerida) fCat.value = fs.categoria_sugerida;
+                    if (fPlat && fs.plataforma_sugerida) fPlat.value = fs.plataforma_sugerida;
+                }
+            }
+        });
     });
 })();
 </script>

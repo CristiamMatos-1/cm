@@ -27,7 +27,13 @@ $inputClass = 'w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:
 
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
-                <label for="valor" class="block text-sm font-medium text-gray-700 mb-1">Valor (R$) *</label>
+                <div class="flex items-center justify-between gap-1 mb-1">
+                    <label for="valor" class="block text-sm font-medium text-gray-700">Valor (R$) *</label>
+                    <button type="button" onclick="window.openMercadoLivreModal && window.openMercadoLivreModal({ termo: document.getElementById('descricao')?.value || '', decimalFormat: 'br', targetPriceInput: '#valor', targetDescInput: '#descricao' })"
+                            class="text-[11px] font-bold px-2 py-0.5 rounded bg-amber-400 hover:bg-amber-500 text-slate-950" title="Pesquisar referência de preço no Mercado Livre">
+                        <i class="fas fa-shopping-bag mr-0.5"></i> Mercado Livre
+                    </button>
+                </div>
                 <input type="text" inputmode="decimal" id="valor" name="valor" required value="<?= number_format($servico['valor'], 2, ',', '.') ?>" class="<?= $inputClass ?>">
             </div>
             <div>

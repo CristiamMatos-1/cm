@@ -187,26 +187,29 @@ class AdminController extends Controller {
 
         $chamadoModel = new ChamadoModel();
         $ticketId = $chamadoModel->createTicket([
-            'cliente_id'         => $clienteId,
-            'asset_id'           => $assetId,
-            'os_id'              => $osId,
-            'aberto_por_user_id' => (int)$_SESSION['user_id'],
-            'solicitante_nome'   => $solicitanteNome,
-            'categoria'          => $categoria,
-            'prioridade'         => $prioridade,
-            'tipo_servico'       => $tipoServico,
-            'atendimento'        => $atendimento,
-            'descricao'          => $descricao,
-            'status'             => $status,
-            'tecnico_id'         => $tecnicoId,
-            'programador_id'     => $programadorId,
-            'engenheiro_id'      => $engenheiroId,
+            'cliente_id'             => $clienteId,
+            'asset_id'               => $assetId,
+            'os_id'                  => $osId,
+            'aberto_por_user_id'     => (int)$_SESSION['user_id'],
+            'solicitante_nome'       => $solicitanteNome,
+            'categoria'              => $categoria,
+            'prioridade'             => $prioridade,
+            'tipo_servico'           => $tipoServico,
+            'atendimento'            => $atendimento,
+            'descricao'              => $descricao,
+            'requisitos_solicitacao' => Security::sanitizeInput($_POST['requisitos_solicitacao'] ?? ''),
+            'criterios_aceite'       => Security::sanitizeInput($_POST['criterios_aceite'] ?? ''),
+            'status'                 => $status,
+            'tecnico_id'             => $tecnicoId,
+            'programador_id'         => $programadorId,
+            'engenheiro_id'          => $engenheiroId,
         ]);
 
         if (!$ticketId) {
             $this->flash('error', 'Não foi possível registrar o chamado ITSM.');
             $this->redirect('/admin/novoChamado');
         }
+        \app\Services\AuditLogService::registrar('itsm', 'abrir_chamado', 'tickets', (int)$ticketId, 'Chamado ITSM #' . (int)$ticketId . ' aberto: ' . $tipoServico, ['prioridade' => $prioridade, 'cliente_id' => $clienteId]);
 
         // Upload opcional de mídia / evidência
         if (!empty($_FILES['midia']['name']) && ($_FILES['midia']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
@@ -317,12 +320,14 @@ class AdminController extends Controller {
             'atendimento'      => $atendimento,
             'asset_id'         => !empty($_POST['asset_id']) ? (int)$_POST['asset_id'] : null,
             'os_id'            => !empty($_POST['os_id']) ? (int)$_POST['os_id'] : null,
-            'relatorio_final'  => Security::sanitizeInput($_POST['relatorio_final'] ?? ''),
-            'valor_pecas'      => Security::parseMoney($_POST['valor_pecas'] ?? '0'),
-            'valor_mao_obra'   => Security::parseMoney($_POST['valor_mao_obra'] ?? '0'),
-            'valor_servico'    => Security::parseMoney($_POST['valor_servico'] ?? '0'),
-            'forma_pagamento'  => !empty($_POST['forma_pagamento']) ? Security::sanitizeInput($_POST['forma_pagamento']) : null,
-            'autorizado_por'   => !empty($_POST['autorizado_por']) ? (int)$_POST['autorizado_por'] : null,
+            'relatorio_final'        => Security::sanitizeInput($_POST['relatorio_final'] ?? ''),
+            'requisitos_solicitacao' => Security::sanitizeInput($_POST['requisitos_solicitacao'] ?? ($anterior['requisitos_solicitacao'] ?? '')),
+            'criterios_aceite'       => Security::sanitizeInput($_POST['criterios_aceite'] ?? ($anterior['criterios_aceite'] ?? '')),
+            'valor_pecas'            => Security::parseMoney($_POST['valor_pecas'] ?? '0'),
+            'valor_mao_obra'         => Security::parseMoney($_POST['valor_mao_obra'] ?? '0'),
+            'valor_servico'          => Security::parseMoney($_POST['valor_servico'] ?? '0'),
+            'forma_pagamento'        => !empty($_POST['forma_pagamento']) ? Security::sanitizeInput($_POST['forma_pagamento']) : null,
+            'autorizado_por'         => !empty($_POST['autorizado_por']) ? (int)$_POST['autorizado_por'] : null,
         ];
 
         if (!empty($dados['autorizado_por']) && $dados['status'] !== 'aberto' && $dados['status'] !== 'rejeitado') {
@@ -330,6 +335,7 @@ class AdminController extends Controller {
         }
 
         $chamadoModel->atualizarChamadoAdmin((int)$id, $dados);
+        \app\Services\AuditLogService::registrar('itsm', 'atualizar_chamado', 'tickets', (int)$id, 'Chamado ITSM #' . (int)$id . ' atualizado (status: ' . $dados['status'] . ')', ['status_anterior' => $anterior['status'] ?? null, 'status_novo' => $dados['status']]);
 
         // Registra no histórico de atendimento
         $mudancas = [];
@@ -823,9 +829,11 @@ class AdminController extends Controller {
         $reportModel = new ReportModel();
         
         $this->view('admin/relatorios', [
-            'title' => 'Relatórios do Sistema',
-            'servicos' => $reportModel->getServicosFinalizados(),
-            'clientes' => $reportModel->getBalancoClientes()
+            'title'           => 'Relatórios e Qualidade (ISO/IEC)',
+            'servicos'        => $reportModel->getServicosFinalizados(),
+            'clientes'        => $reportModel->getBalancoClientes(),
+            'quality_metrics' => \app\Services\QualityMetricsService::coletarIndicadores(),
+            'audit_logs'      => \app\Services\AuditLogService::listarRecentes(20),
         ]);
     }
 
@@ -922,14 +930,16 @@ class AdminController extends Controller {
         }
 
         $dados = [
-            'cliente_id' => (int)($_POST['cliente_id'] ?? 0),
-            'ticket_id' => !empty($_POST['ticket_id']) ? (int)$_POST['ticket_id'] : null,
-            'titulo' => Security::sanitizeInput($_POST['titulo'] ?? ''),
-            'descricao' => Security::sanitizeInput($_POST['descricao'] ?? ''),
-            'valor_pecas' => $valor_pecas,
-            'valor_mao_obra' => $valor_mao_obra,
-            'valor_total' => $valor_total_calc,
-            'data_validade' => $this->parseValidade($_POST['data_validade'] ?? '')
+            'cliente_id'        => (int)($_POST['cliente_id'] ?? 0),
+            'ticket_id'         => !empty($_POST['ticket_id']) ? (int)$_POST['ticket_id'] : null,
+            'titulo'            => Security::sanitizeInput($_POST['titulo'] ?? ''),
+            'descricao'         => Security::sanitizeInput($_POST['descricao'] ?? ''),
+            'requisitos_escopo' => Security::sanitizeInput($_POST['requisitos_escopo'] ?? ''),
+            'criterios_aceite'  => Security::sanitizeInput($_POST['criterios_aceite'] ?? ''),
+            'valor_pecas'       => $valor_pecas,
+            'valor_mao_obra'    => $valor_mao_obra,
+            'valor_total'       => $valor_total_calc,
+            'data_validade'     => $this->parseValidade($_POST['data_validade'] ?? '')
         ];
 
         if ($dados['cliente_id'] <= 0 || $dados['titulo'] === '' || $dados['descricao'] === '') {
@@ -957,6 +967,9 @@ class AdminController extends Controller {
         try {
             $orcamentoModel = new OrcamentoModel();
             $id = $orcamentoModel->createBudget($dados);
+            if ($id) {
+                \app\Services\AuditLogService::registrar('orcamentos', 'criar_orcamento', 'budgets', (int)$id, 'Orçamento #' . (int)$id . ' criado: ' . $dados['titulo'], ['valor_total' => $dados['valor_total'], 'cliente_id' => $dados['cliente_id']]);
+            }
             if ($id && !empty($itensCriar)) {
                 foreach ($itensCriar as $ic) {
                     $orcamentoModel->addBudgetItem(
@@ -1056,10 +1069,12 @@ class AdminController extends Controller {
         }
 
         $dados = [
-            'titulo' => Security::sanitizeInput($_POST['titulo'] ?? ''),
-            'descricao' => Security::sanitizeInput($_POST['descricao'] ?? ''),
-            'ticket_id' => !empty($_POST['ticket_id']) ? (int)$_POST['ticket_id'] : null,
-            'data_validade' => $this->parseValidade($_POST['data_validade'] ?? '')
+            'titulo'            => Security::sanitizeInput($_POST['titulo'] ?? ''),
+            'descricao'         => Security::sanitizeInput($_POST['descricao'] ?? ''),
+            'requisitos_escopo' => Security::sanitizeInput($_POST['requisitos_escopo'] ?? ''),
+            'criterios_aceite'  => Security::sanitizeInput($_POST['criterios_aceite'] ?? ''),
+            'ticket_id'         => !empty($_POST['ticket_id']) ? (int)$_POST['ticket_id'] : null,
+            'data_validade'     => $this->parseValidade($_POST['data_validade'] ?? '')
         ];
 
         if ($dados['titulo'] === '' || $dados['descricao'] === '') {
@@ -1089,6 +1104,7 @@ class AdminController extends Controller {
 
         try {
             $orcamentoModel->updateBudget($id, $dados);
+            \app\Services\AuditLogService::registrar('orcamentos', 'atualizar_orcamento', 'budgets', (int)$id, 'Orçamento #' . (int)$id . ' atualizado: ' . $dados['titulo']);
             $this->flash('success', 'Orçamento atualizado com sucesso.');
         } catch (\Throwable $e) {
             error_log('Erro ao atualizar orçamento #' . (int)$id . ': ' . $e->getMessage());
@@ -1875,21 +1891,26 @@ class AdminController extends Controller {
         $this->requirePost();
 
         $dados = [
-            'cliente_id' => $_POST['cliente_id'] ?? null,
-            'engenheiro_id' => !empty($_POST['engenheiro_id']) ? $_POST['engenheiro_id'] : null,
-            'nome_projeto' => Security::sanitizeInput($_POST['nome_projeto'] ?? ''),
-            'descricao' => Security::sanitizeInput($_POST['descricao'] ?? ''),
-            'documentacao' => Security::sanitizeInput($_POST['documentacao'] ?? ''),
-            'link_repositorio' => Security::sanitizeInput($_POST['link_repositorio'] ?? ''),
-            'link_producao' => Security::sanitizeInput($_POST['link_producao'] ?? ''),
-            'status' => $_POST['status'] ?? 'planejamento',
-            'data_inicio' => !empty($_POST['data_inicio']) ? $_POST['data_inicio'] : null,
-            'data_previsao_fim' => !empty($_POST['data_previsao_fim']) ? $_POST['data_previsao_fim'] : null
+            'cliente_id'                     => $_POST['cliente_id'] ?? null,
+            'engenheiro_id'                  => !empty($_POST['engenheiro_id']) ? $_POST['engenheiro_id'] : null,
+            'nome_projeto'                   => Security::sanitizeInput($_POST['nome_projeto'] ?? ''),
+            'descricao'                      => Security::sanitizeInput($_POST['descricao'] ?? ''),
+            'requisitos_partes_interessadas' => Security::sanitizeInput($_POST['requisitos_partes_interessadas'] ?? ''),
+            'requisitos_sistema'             => Security::sanitizeInput($_POST['requisitos_sistema'] ?? ''),
+            'criterios_aceite'               => Security::sanitizeInput($_POST['criterios_aceite'] ?? ''),
+            'documentacao'                   => Security::sanitizeInput($_POST['documentacao'] ?? ''),
+            'link_repositorio'               => Security::sanitizeInput($_POST['link_repositorio'] ?? ''),
+            'link_producao'                  => Security::sanitizeInput($_POST['link_producao'] ?? ''),
+            'status'                         => $_POST['status'] ?? 'planejamento',
+            'data_inicio'                    => !empty($_POST['data_inicio']) ? $_POST['data_inicio'] : null,
+            'data_previsao_fim'              => !empty($_POST['data_previsao_fim']) ? $_POST['data_previsao_fim'] : null
         ];
 
         if ($dados['cliente_id'] && $dados['nome_projeto']) {
             $projetoModel = new ProjetoModel();
-            $projetoModel->criarProjeto($dados);
+            if ($projetoModel->criarProjeto($dados)) {
+                \app\Services\AuditLogService::registrar('engenharia_software', 'criar_projeto', 'projetos_software', null, 'Novo projeto criado: ' . $dados['nome_projeto'], ['cliente_id' => $dados['cliente_id']]);
+            }
         }
 
         $this->redirect('/admin/projetos');
@@ -1918,19 +1939,24 @@ class AdminController extends Controller {
         $this->requirePost();
 
         $dados = [
-            'engenheiro_id' => !empty($_POST['engenheiro_id']) ? $_POST['engenheiro_id'] : null,
-            'nome_projeto' => Security::sanitizeInput($_POST['nome_projeto'] ?? ''),
-            'descricao' => Security::sanitizeInput($_POST['descricao'] ?? ''),
-            'documentacao' => Security::sanitizeInput($_POST['documentacao'] ?? ''),
-            'link_repositorio' => Security::sanitizeInput($_POST['link_repositorio'] ?? ''),
-            'link_producao' => Security::sanitizeInput($_POST['link_producao'] ?? ''),
-            'status' => $_POST['status'] ?? 'planejamento',
-            'data_inicio' => !empty($_POST['data_inicio']) ? $_POST['data_inicio'] : null,
-            'data_previsao_fim' => !empty($_POST['data_previsao_fim']) ? $_POST['data_previsao_fim'] : null
+            'engenheiro_id'                  => !empty($_POST['engenheiro_id']) ? $_POST['engenheiro_id'] : null,
+            'nome_projeto'                   => Security::sanitizeInput($_POST['nome_projeto'] ?? ''),
+            'descricao'                      => Security::sanitizeInput($_POST['descricao'] ?? ''),
+            'requisitos_partes_interessadas' => Security::sanitizeInput($_POST['requisitos_partes_interessadas'] ?? ''),
+            'requisitos_sistema'             => Security::sanitizeInput($_POST['requisitos_sistema'] ?? ''),
+            'criterios_aceite'               => Security::sanitizeInput($_POST['criterios_aceite'] ?? ''),
+            'documentacao'                   => Security::sanitizeInput($_POST['documentacao'] ?? ''),
+            'link_repositorio'               => Security::sanitizeInput($_POST['link_repositorio'] ?? ''),
+            'link_producao'                  => Security::sanitizeInput($_POST['link_producao'] ?? ''),
+            'status'                         => $_POST['status'] ?? 'planejamento',
+            'data_inicio'                    => !empty($_POST['data_inicio']) ? $_POST['data_inicio'] : null,
+            'data_previsao_fim'              => !empty($_POST['data_previsao_fim']) ? $_POST['data_previsao_fim'] : null
         ];
 
         $projetoModel = new ProjetoModel();
-        $projetoModel->atualizarProjeto($id, $dados);
+        if ($projetoModel->atualizarProjeto($id, $dados)) {
+            \app\Services\AuditLogService::registrar('engenharia_software', 'atualizar_projeto', 'projetos_software', (int)$id, 'Projeto #' . (int)$id . ' atualizado (' . $dados['status'] . '): ' . $dados['nome_projeto']);
+        }
 
         $this->redirect('/admin/projetos');
     }

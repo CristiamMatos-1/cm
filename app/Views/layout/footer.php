@@ -9,6 +9,9 @@
     <?php if (\Config\AuthMiddleware::isAdmin()): ?>
         <?php require_once APP_PATH . '/Views/partials/modal_novo_cliente.php'; ?>
     <?php endif; ?>
+    <?php if (\Config\AuthMiddleware::isStaff()): ?>
+        <?php require_once APP_PATH . '/Views/partials/modal_pesquisa_ml.php'; ?>
+    <?php endif; ?>
 
     <script src="<?= BASE_URL ?>/assets/js/ui.js"></script>
     <script src="<?= BASE_URL ?>/assets/js/budgets.js"></script>

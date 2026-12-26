@@ -67,9 +67,14 @@ $catalogoJson = json_encode($catalogo ?? [], JSON_HEX_TAG | JSON_HEX_AMP | JSON_
                 <div class="md:col-span-2 p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
                     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                         <span class="text-xs font-bold uppercase text-slate-700"><i class="fas fa-boxes mr-1 text-corpBlue-600"></i> Itens do Orçamento (Catálogo ou Avulsos)</span>
-                        <button type="button" onclick="addBudgetItemRow(null)" class="px-3 py-1.5 rounded-lg bg-white border border-gray-300 hover:bg-gray-100 text-gray-700 text-xs font-semibold">
-                            <i class="fas fa-plus mr-1"></i> Adicionar Linha Manual
-                        </button>
+                        <div class="flex flex-wrap gap-2">
+                            <button type="button" onclick="openMlForNewBudgetRow()" class="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-500 text-slate-950 text-xs font-extrabold shadow-sm">
+                                <i class="fas fa-shopping-bag mr-1"></i> Pesquisar Preço no Mercado Livre
+                            </button>
+                            <button type="button" onclick="addBudgetItemRow(null)" class="px-3 py-1.5 rounded-lg bg-white border border-gray-300 hover:bg-gray-100 text-gray-700 text-xs font-semibold">
+                                <i class="fas fa-plus mr-1"></i> Adicionar Linha Manual
+                            </button>
+                        </div>
                     </div>
                     <div class="flex flex-col sm:flex-row gap-2">
                         <select id="orc-catalogo-picker" class="flex-1 px-3 py-2 border border-gray-300 rounded-lg bg-white text-sm">
@@ -86,7 +91,7 @@ $catalogoJson = json_encode($catalogo ?? [], JSON_HEX_TAG | JSON_HEX_AMP | JSON_
                                     <th class="px-2 py-2 text-left font-semibold text-gray-500 uppercase">Tipo</th>
                                     <th class="px-2 py-2 text-left font-semibold text-gray-500 uppercase">Descrição</th>
                                     <th class="px-2 py-2 text-left font-semibold text-gray-500 uppercase w-20">Qtd</th>
-                                    <th class="px-2 py-2 text-left font-semibold text-gray-500 uppercase w-32">Valor Unit. (R$)</th>
+                                    <th class="px-2 py-2 text-left font-semibold text-gray-500 uppercase w-40">Valor Unit. (R$)</th>
                                     <th class="px-2 py-2 text-right font-semibold text-gray-500 uppercase w-28">Subtotal</th>
                                     <th class="px-2 py-2 w-8"></th>
                                 </tr>
@@ -97,13 +102,39 @@ $catalogoJson = json_encode($catalogo ?? [], JSON_HEX_TAG | JSON_HEX_AMP | JSON_
                 </div>
 
                 <div>
-                    <label for="valor_pecas" class="block text-sm font-medium text-gray-700 mb-1">Valor de peças (R$)</label>
+                    <div class="flex items-center justify-between gap-1 mb-1">
+                        <label for="valor_pecas" class="block text-sm font-medium text-gray-700">Valor de peças (R$)</label>
+                        <button type="button" onclick="window.openMercadoLivreModal && window.openMercadoLivreModal({ termo: document.getElementById('titulo')?.value || '', decimalFormat: 'br', targetPriceInput: '#valor_pecas' })"
+                                class="text-[11px] font-bold px-2 py-0.5 rounded bg-amber-400 hover:bg-amber-500 text-slate-950" title="Consultar referência de preço de peça/equipamento no Mercado Livre">
+                            <i class="fas fa-shopping-bag mr-0.5"></i> ML
+                        </button>
+                    </div>
                     <input type="text" inputmode="decimal" name="valor_pecas" id="valor_pecas" class="<?= $inputClass ?>" placeholder="0,00">
                 </div>
 
                 <div>
                     <label for="valor_mao_obra" class="block text-sm font-medium text-gray-700 mb-1">Valor de mão de obra (R$)</label>
                     <input type="text" inputmode="decimal" name="valor_mao_obra" id="valor_mao_obra" class="<?= $inputClass ?>" placeholder="0,00">
+                </div>
+
+                <!-- Especificação de Requisitos & Critérios de Aceite (ISO/IEC/IEEE 29148) -->
+                <div class="md:col-span-2 p-4 rounded-xl bg-indigo-50/60 border border-indigo-200 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-bold uppercase text-indigo-900">
+                            <i class="fas fa-clipboard-check mr-1"></i> Especificação de Requisitos &amp; Critérios de Aceite (ISO/IEC/IEEE 29148)
+                        </span>
+                        <span class="text-[11px] text-indigo-700">Opcional — rastreabilidade formal</span>
+                    </div>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div>
+                            <label for="requisitos_escopo" class="block text-xs font-semibold text-gray-700 mb-1">Requisitos do Cliente / Escopo Técnico</label>
+                            <textarea id="requisitos_escopo" name="requisitos_escopo" rows="2" class="<?= $inputClass ?>" placeholder="Ex.: Compatibilidade, SLA, normas técnicas, prazos e entregas esperadas..."></textarea>
+                        </div>
+                        <div>
+                            <label for="criterios_aceite" class="block text-xs font-semibold text-gray-700 mb-1">Critérios de Aceite e Homologação</label>
+                            <textarea id="criterios_aceite" name="criterios_aceite" rows="2" class="<?= $inputClass ?>" placeholder="Ex.: Testes funcionais aprovados pelo solicitante, entrega com garantia formal..."></textarea>
+                        </div>
+                    </div>
                 </div>
 
                 <div class="md:col-span-2 p-4 bg-blue-50 rounded-lg border border-blue-100 flex justify-between items-center">
@@ -179,7 +210,7 @@ $catalogoJson = json_encode($catalogo ?? [], JSON_HEX_TAG | JSON_HEX_AMP | JSON_
 
     window.addBudgetItemRow = function (item) {
         var tr = document.createElement('tr');
-        var tipo = item ? (item.tipo === 'servico' ? 'servico' : 'peca') : 'servico';
+        var tipo = item ? (item.tipo === 'servico' ? 'servico' : 'peca') : 'peca';
         var desc = item ? (item.nome || '') : '';
         var val = item ? Number(item.preco_padrao || 0).toFixed(2).replace('.', ',') : '0,00';
         tr.innerHTML =
@@ -188,17 +219,43 @@ $catalogoJson = json_encode($catalogo ?? [], JSON_HEX_TAG | JSON_HEX_AMP | JSON_
                 + '<option value="mao_obra" ' + (tipo === 'mao_obra' ? 'selected' : '') + '>Mão de obra</option>'
                 + '<option value="servico" ' + (tipo === 'servico' ? 'selected' : '') + '>Serviço</option>'
             + '</select></td>'
-            + '<td class="px-2 py-2"><input type="text" name="item_descricao[]" required value="' + String(desc).replace(/"/g, '&quot;') + '" class="w-full px-2 py-1.5 border border-gray-300 rounded"></td>'
+            + '<td class="px-2 py-2"><input type="text" name="item_descricao[]" required value="' + String(desc).replace(/"/g, '&quot;') + '" class="orc-desc w-full px-2 py-1.5 border border-gray-300 rounded"></td>'
             + '<td class="px-2 py-2"><input type="number" name="item_quantidade[]" min="1" value="1" class="orc-qtd w-full px-2 py-1.5 border border-gray-300 rounded"></td>'
-            + '<td class="px-2 py-2"><input type="text" inputmode="decimal" name="item_valor_unitario[]" required value="' + val + '" class="orc-val w-full px-2 py-1.5 border border-gray-300 rounded"></td>'
+            + '<td class="px-2 py-2"><div class="flex items-center gap-1"><input type="text" inputmode="decimal" name="item_valor_unitario[]" required value="' + val + '" class="orc-val w-full px-2 py-1.5 border border-gray-300 rounded"><button type="button" class="orc-ml shrink-0 px-2 py-1.5 rounded bg-amber-400 hover:bg-amber-500 text-slate-950 font-bold" title="Pesquisar Preço no Mercado Livre"><i class="fas fa-shopping-bag"></i></button></div></td>'
             + '<td class="px-2 py-2 text-right font-bold orc-sub">R$ 0,00</td>'
             + '<td class="px-2 py-2 text-center"><button type="button" class="orc-rm text-red-500 hover:text-red-700"><i class="fas fa-trash"></i></button></td>';
         tbody.appendChild(tr);
         tr.querySelector('.orc-tipo').addEventListener('change', update);
         tr.querySelector('.orc-qtd').addEventListener('input', update);
         tr.querySelector('.orc-val').addEventListener('input', update);
+        tr.querySelector('.orc-ml').addEventListener('click', function () {
+            if (typeof window.openMercadoLivreModal !== 'function') return;
+            window.openMercadoLivreModal({
+                termo: tr.querySelector('.orc-desc').value || '',
+                decimalFormat: 'br',
+                targetPriceInput: tr.querySelector('.orc-val'),
+                targetDescInput: tr.querySelector('.orc-desc'),
+                onApply: update
+            });
+        });
         tr.querySelector('.orc-rm').addEventListener('click', function () { tr.remove(); update(); });
         update();
+        return tr;
+    };
+
+    window.openMlForNewBudgetRow = function () {
+        if (typeof window.openMercadoLivreModal !== 'function') return;
+        window.openMercadoLivreModal({
+            termo: document.getElementById('titulo')?.value || '',
+            decimalFormat: 'br',
+            onApply: function (payload) {
+                window.addBudgetItemRow({
+                    tipo: 'peca',
+                    nome: payload.termo || 'Equipamento / Peça (Ref. ML)',
+                    preco_padrao: payload.preco_final
+                });
+            }
+        });
     };
 
     window.addSelectedCatalogItemToBudget = function () {

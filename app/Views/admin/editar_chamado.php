@@ -195,6 +195,22 @@ $inputClass = 'w-full px-3 py-2 border border-gray-300 rounded-lg text-sm bg-whi
                     <label class="block text-xs font-semibold text-gray-700 mb-1">Descrição do Serviço Executado / Relatório Técnico Final</label>
                     <textarea name="relatorio_final" rows="4" class="<?= $inputClass ?>"><?= Security::esc($chamado['relatorio_final'] ?? '') ?></textarea>
                 </div>
+
+                <div class="md:col-span-3 p-4 rounded-xl bg-indigo-50/60 border border-indigo-200 space-y-3">
+                    <span class="block text-xs font-bold uppercase text-indigo-900">
+                        <i class="fas fa-clipboard-check mr-1"></i> Requisitos da Solicitação &amp; Critérios de Aceite (ISO/IEC/IEEE 29148)
+                    </span>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-semibold text-gray-700 mb-1">Requisitos do Solicitante / Restrições</label>
+                            <textarea name="requisitos_solicitacao" rows="2" class="<?= $inputClass ?>"><?= Security::esc($chamado['requisitos_solicitacao'] ?? '') ?></textarea>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-gray-700 mb-1">Critérios de Aceite para Encerramento</label>
+                            <textarea name="criterios_aceite" rows="2" class="<?= $inputClass ?>"><?= Security::esc($chamado['criterios_aceite'] ?? '') ?></textarea>
+                        </div>
+                    </div>
+                </div>
             </div>
 
             <div class="flex justify-end pt-2 border-t border-gray-100">

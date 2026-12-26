@@ -174,17 +174,19 @@ final class DocumentPrintService
                 ? '<img src="' . $bgSrc . '" class="pdf-letterhead" alt="">'
                 : '';
 
-            return "<!DOCTYPE html><html lang='pt-BR'><head><meta charset='UTF-8'><title>{$safeTitle}</title><style>
+            return "<!DOCTYPE html><html lang='pt-BR' data-theme='light'><head><meta charset='UTF-8'><meta name='color-scheme' content='light only'><title>{$safeTitle}</title><style>
                 @page {
                     size: A4 portrait;
                     margin: 54mm 20mm 28mm 20mm;
                 }
+                :root { color-scheme: light only; }
                 * { box-sizing: border-box; }
                 body {
                     font-family: 'Times New Roman', Times, serif;
                     font-size: 12pt;
                     line-height: 1.45;
                     color: #111827;
+                    background: #ffffff;
                     margin: 0;
                     padding: 0;
                     text-align: justify;
@@ -339,11 +341,12 @@ final class DocumentPrintService
         $bgCss = $bgSrc !== '' ? "background-image: url('" . Security::esc($bgSrc) . "'); background-size: 210mm 297mm; background-repeat: no-repeat; background-position: top left;" : '';
         $printBgImg = $bgSrc !== '' ? '<img src="' . Security::esc($bgSrc) . '" class="print-letterhead" alt="">' : '';
 
-        return "<!DOCTYPE html><html lang='pt-BR'><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><title>{$safeTitle}</title><style>
+        return "<!DOCTYPE html><html lang='pt-BR' data-theme='light'><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width, initial-scale=1.0'><meta name='color-scheme' content='light only'><title>{$safeTitle}</title><style>
             @page {
                 size: A4 portrait;
                 margin: 0;
             }
+            :root { color-scheme: light only; }
             * { box-sizing: border-box; }
             body {
                 margin: 0;

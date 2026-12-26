@@ -250,14 +250,33 @@ function addVendaRow(item) {
                 <option value="servico" ${tipo === 'servico' ? 'selected' : ''}>Serviço</option>
             </select>
         </td>
-        <td class="px-2 py-2"><input type="text" name="item_descricao[]" required value="${String(desc).replace(/"/g, '&quot;')}" class="w-full px-2 py-1.5 border border-gray-300 rounded"></td>
+        <td class="px-2 py-2"><input type="text" name="item_descricao[]" required value="${String(desc).replace(/"/g, '&quot;')}" class="w-full px-2 py-1.5 border border-gray-300 rounded desc-input"></td>
         <td class="px-2 py-2"><input type="text" name="item_unidade[]" value="${String(un).replace(/"/g, '&quot;')}" class="w-full px-2 py-1.5 border border-gray-300 rounded uppercase"></td>
         <td class="px-2 py-2"><input type="number" step="0.01" min="0.01" name="item_quantidade[]" value="${qty}" oninput="recalcVenda()" class="w-full px-2 py-1.5 border border-gray-300 rounded qty-input"></td>
-        <td class="px-2 py-2"><input type="number" step="0.01" min="0" name="item_valor[]" value="${val}" oninput="recalcVenda()" class="w-full px-2 py-1.5 border border-gray-300 rounded val-input"></td>
+        <td class="px-2 py-2">
+            <div class="flex items-center gap-1">
+                <input type="number" step="0.01" min="0" name="item_valor[]" value="${val}" oninput="recalcVenda()" class="w-full px-2 py-1.5 border border-gray-300 rounded val-input">
+                <button type="button" class="btn-row-ml shrink-0 px-2 py-1.5 rounded bg-amber-400 hover:bg-amber-500 text-slate-950 font-bold" title="Pesquisar Preço no Mercado Livre">
+                    <i class="fas fa-shopping-bag"></i>
+                </button>
+            </div>
+        </td>
         <td class="px-2 py-2 text-right font-bold row-sub">R$ 0,00</td>
         <td class="px-2 py-2 text-center"><button type="button" onclick="this.closest('tr').remove(); recalcVenda();" class="text-red-500 hover:text-red-700"><i class="fas fa-trash"></i></button></td>
     `;
     tbody.appendChild(tr);
+    tr.querySelector('.btn-row-ml')?.addEventListener('click', function () {
+        if (typeof window.openMercadoLivreModal !== 'function') return;
+        const descInput = tr.querySelector('.desc-input');
+        const valInput = tr.querySelector('.val-input');
+        window.openMercadoLivreModal({
+            termo: descInput?.value || '',
+            decimalFormat: 'en',
+            targetPriceInput: valInput,
+            targetDescInput: descInput,
+            onApply: () => recalcVenda(),
+        });
+    });
     recalcVenda();
 }
 function addBlankVendaRow() { addVendaRow(null); }

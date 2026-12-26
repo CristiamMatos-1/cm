@@ -121,9 +121,11 @@ class ChamadoModel extends Model {
             'categoria'          => isset($data['categoria']) && trim((string)$data['categoria']) !== '' ? trim((string)$data['categoria']) : 'Suporte Técnico',
             'prioridade'         => isset($data['prioridade']) && array_key_exists((string)$data['prioridade'], self::PRIORIDADES) ? (string)$data['prioridade'] : 'normal',
             'atendimento'        => isset($data['atendimento']) && in_array((string)$data['atendimento'], ['remoto', 'presencial'], true) ? (string)$data['atendimento'] : null,
-            'tecnico_id'         => !empty($data['tecnico_id']) ? (int)$data['tecnico_id'] : null,
-            'programador_id'     => !empty($data['programador_id']) ? (int)$data['programador_id'] : null,
-            'engenheiro_id'      => !empty($data['engenheiro_id']) ? (int)$data['engenheiro_id'] : null,
+            'tecnico_id'             => !empty($data['tecnico_id']) ? (int)$data['tecnico_id'] : null,
+            'programador_id'         => !empty($data['programador_id']) ? (int)$data['programador_id'] : null,
+            'engenheiro_id'          => !empty($data['engenheiro_id']) ? (int)$data['engenheiro_id'] : null,
+            'requisitos_solicitacao' => isset($data['requisitos_solicitacao']) && trim((string)$data['requisitos_solicitacao']) !== '' ? trim((string)$data['requisitos_solicitacao']) : null,
+            'criterios_aceite'       => isset($data['criterios_aceite']) && trim((string)$data['criterios_aceite']) !== '' ? trim((string)$data['criterios_aceite']) : null,
         ];
 
         foreach ($optionalMap as $col => $val) {
@@ -255,7 +257,9 @@ class ChamadoModel extends Model {
             'valor_mao_obra',
             'valor_servico',
             'forma_pagamento',
-            'autorizado_por'
+            'autorizado_por',
+            'requisitos_solicitacao',
+            'criterios_aceite'
         ];
 
         $sets = [];

@@ -10,9 +10,21 @@ $oldTipo = ($old['tipo_pessoa'] ?? 'PF') === 'PJ' ? 'PJ' : 'PF';
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231e3a8a'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%23ffffff' font-family='Arial,sans-serif' font-weight='bold' font-size='28'%3EDS%3C/text%3E%3C/svg%3E">
     <title>Portal DevSolutio — Acesso e Cadastro</title>
+    <script>
+        (function () {
+            try {
+                var stored = localStorage.getItem('devsolutio_theme');
+                var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+                var isDark = stored === 'dark' || (stored !== 'light' && prefersDark);
+                document.documentElement.classList.toggle('dark', isDark);
+                document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+            } catch (e) {}
+        })();
+    </script>
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
         tailwind.config = {
+            darkMode: 'class',
             theme: {
                 extend: {
                     colors: {
@@ -29,12 +41,20 @@ $oldTipo = ($old['tipo_pessoa'] ?? 'PF') === 'PJ' ? 'PJ' : 'PF';
             }
         }
     </script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="<?= BASE_URL ?>/assets/css/app.css?v=63">
 </head>
 <body class="bg-slate-100 flex items-center justify-center min-h-screen p-4">
 
     <div id="auth-card" class="w-full <?= $activeTab === 'register' ? 'max-w-3xl' : 'max-w-md' ?> bg-white rounded-2xl shadow-xl overflow-hidden transition-all">
         <!-- Header -->
-        <div class="bg-corpBlue-900 text-white p-6 text-center">
+        <div class="bg-corpBlue-900 text-white p-6 text-center relative">
+            <button id="login-theme-toggle" type="button" onclick="(function(){var d=!document.documentElement.classList.contains('dark');document.documentElement.classList.toggle('dark',d);document.documentElement.setAttribute('data-theme',d?'dark':'light');try{localStorage.setItem('devsolutio_theme',d?'dark':'light');}catch(e){}var i=document.getElementById('login-theme-icon');if(i)i.className=d?'fas fa-sun text-amber-300':'fas fa-moon text-blue-200';})()"
+                    aria-label="Alternar tema Claro/Escuro" title="Alternar Modo Claro / Escuro"
+                    class="absolute top-3 right-3 w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center text-sm">
+                <i id="login-theme-icon" class="fas fa-moon text-blue-200"></i>
+            </button>
+            <script>(function(){var i=document.getElementById('login-theme-icon');if(i&&document.documentElement.classList.contains('dark'))i.className='fas fa-sun text-amber-300';})();</script>
             <h1 class="text-2xl font-bold tracking-wider">DevSolutio</h1>
             <p class="text-blue-200 text-sm mt-1">Portal do Cliente · Serviços, OS, Contratos &amp; Notas Fiscais</p>
         </div>

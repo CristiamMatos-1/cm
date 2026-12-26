@@ -130,6 +130,22 @@ $inputClass = 'w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:
                     <p class="md:col-span-2 text-xs text-gray-500"><i class="fas fa-info-circle"></i> Os valores são calculados automaticamente a partir dos itens detalhados abaixo.</p>
                 <?php endif; ?>
 
+                <div class="md:col-span-2 p-4 rounded-xl bg-indigo-50/60 border border-indigo-200 space-y-3">
+                    <span class="block text-xs font-bold uppercase text-indigo-900">
+                        <i class="fas fa-clipboard-check mr-1"></i> Especificação de Requisitos &amp; Critérios de Aceite (ISO/IEC/IEEE 29148)
+                    </span>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div>
+                            <label for="requisitos_escopo" class="block text-xs font-semibold text-gray-700 mb-1">Requisitos do Cliente / Escopo Técnico</label>
+                            <textarea id="requisitos_escopo" name="requisitos_escopo" rows="2" class="<?= $inputClass ?>"><?= Security::esc($orcamento['requisitos_escopo'] ?? '') ?></textarea>
+                        </div>
+                        <div>
+                            <label for="criterios_aceite" class="block text-xs font-semibold text-gray-700 mb-1">Critérios de Aceite e Homologação</label>
+                            <textarea id="criterios_aceite" name="criterios_aceite" rows="2" class="<?= $inputClass ?>"><?= Security::esc($orcamento['criterios_aceite'] ?? '') ?></textarea>
+                        </div>
+                    </div>
+                </div>
+
                 <div class="md:col-span-2 p-4 bg-blue-50 rounded-lg border border-blue-100 flex justify-between items-center">
                     <span class="font-medium text-corpBlue-800">Valor total</span>
                     <span class="text-2xl font-bold text-corpBlue-900" id="valor_total_display"><?= UI::money($orcamento['valor_total']) ?></span>
@@ -228,7 +244,13 @@ $inputClass = 'w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:
                         <input type="number" id="item_qtd" name="quantidade" value="1" min="1" class="<?= $inputClass ?>">
                     </div>
                     <div class="md:col-span-3">
-                        <label class="block text-xs font-medium text-gray-600 mb-1" for="item_valor">Valor unitário (R$)</label>
+                        <div class="flex items-center justify-between gap-1 mb-1">
+                            <label class="block text-xs font-medium text-gray-600" for="item_valor">Valor unitário (R$)</label>
+                            <button type="button" onclick="window.openMercadoLivreModal && window.openMercadoLivreModal({ termo: document.getElementById('item_descricao')?.value || '', decimalFormat: 'br', targetPriceInput: '#item_valor', targetDescInput: '#item_descricao' })"
+                                    class="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-amber-400 hover:bg-amber-500 text-slate-950" title="Pesquisar Preço no Mercado Livre">
+                                <i class="fas fa-shopping-bag mr-0.5"></i> Mercado Livre
+                            </button>
+                        </div>
                         <input type="text" inputmode="decimal" id="item_valor" name="valor_unitario" required placeholder="0,00" class="<?= $inputClass ?>">
                     </div>
                     <div class="col-span-2 md:col-span-2">

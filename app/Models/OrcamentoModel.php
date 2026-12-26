@@ -100,8 +100,8 @@ class OrcamentoModel extends Model {
         $token = bin2hex(random_bytes(32));
 
         $stmt = $this->db->prepare("
-            INSERT INTO budgets (cliente_id, ticket_id, titulo, descricao, valor_total, valor_pecas, valor_mao_obra, data_validade, token_autorizacao) 
-            VALUES (:cliente_id, :ticket_id, :titulo, :descricao, :valor_total, :valor_pecas, :valor_mao_obra, :data_validade, :token)
+            INSERT INTO budgets (cliente_id, ticket_id, titulo, descricao, requisitos_escopo, criterios_aceite, valor_total, valor_pecas, valor_mao_obra, data_validade, token_autorizacao) 
+            VALUES (:cliente_id, :ticket_id, :titulo, :descricao, :requisitos_escopo, :criterios_aceite, :valor_total, :valor_pecas, :valor_mao_obra, :data_validade, :token)
         ");
 
         $stmt->bindValue(':cliente_id', (int)$data['cliente_id'], PDO::PARAM_INT);
@@ -109,6 +109,8 @@ class OrcamentoModel extends Model {
         $stmt->bindValue(':ticket_id', $ticketId, $ticketId === null ? PDO::PARAM_NULL : PDO::PARAM_INT);
         $stmt->bindValue(':titulo', $data['titulo']);
         $stmt->bindValue(':descricao', $data['descricao']);
+        $stmt->bindValue(':requisitos_escopo', isset($data['requisitos_escopo']) && trim((string)$data['requisitos_escopo']) !== '' ? trim((string)$data['requisitos_escopo']) : null);
+        $stmt->bindValue(':criterios_aceite', isset($data['criterios_aceite']) && trim((string)$data['criterios_aceite']) !== '' ? trim((string)$data['criterios_aceite']) : null);
         $stmt->bindValue(':valor_total', $data['valor_total'] ?? 0);
         $stmt->bindValue(':valor_pecas', $data['valor_pecas'] ?? null);
         $stmt->bindValue(':valor_mao_obra', $data['valor_mao_obra'] ?? null);
@@ -130,6 +132,8 @@ class OrcamentoModel extends Model {
             UPDATE budgets SET 
                 titulo = :titulo,
                 descricao = :descricao,
+                requisitos_escopo = :requisitos_escopo,
+                criterios_aceite = :criterios_aceite,
                 ticket_id = :ticket_id,
                 data_validade = :data_validade,
                 status = IF(status = 'expirado' AND (:validade_check IS NULL OR :validade_check2 >= CURDATE()), 'pendente', status)
@@ -138,6 +142,8 @@ class OrcamentoModel extends Model {
         $params = [
             ':titulo' => $data['titulo'],
             ':descricao' => $data['descricao'],
+            ':requisitos_escopo' => isset($data['requisitos_escopo']) && trim((string)$data['requisitos_escopo']) !== '' ? trim((string)$data['requisitos_escopo']) : null,
+            ':criterios_aceite' => isset($data['criterios_aceite']) && trim((string)$data['criterios_aceite']) !== '' ? trim((string)$data['criterios_aceite']) : null,
             ':ticket_id' => !empty($data['ticket_id']) ? (int)$data['ticket_id'] : null,
             ':data_validade' => !empty($data['data_validade']) ? $data['data_validade'] : null,
             ':validade_check' => !empty($data['data_validade']) ? $data['data_validade'] : null,

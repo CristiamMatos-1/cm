@@ -115,13 +115,17 @@ final class CatalogoRepository
                 origem_mercadoria, csosn_cst, aliquota_icms, aliquota_pis, aliquota_cofins, aliquota_ipi,
                 aliquota_tributo_aprox, nome, marca, modelo, categoria, descricao_tecnica,
                 preco_padrao, preco_custo, unidade, controla_estoque, estoque_atual,
-                garantia_meses, fornecedor_ref, ativo
+                garantia_meses, fornecedor_ref,
+                ml_preco_min, ml_preco_medio, ml_preco_max, ml_url_referencia, ml_consultado_em, margem_lucro_padrao,
+                ativo
             ) VALUES (
                 :tipo, :plataforma, :sku, :ean_gtin, :ncm, :cest, :cfop_interno, :cfop_interestadual,
                 :origem_mercadoria, :csosn_cst, :aliquota_icms, :aliquota_pis, :aliquota_cofins, :aliquota_ipi,
                 :aliquota_tributo_aprox, :nome, :marca, :modelo, :categoria, :descricao,
                 :preco, :preco_custo, :unidade, :controla_estoque, :estoque_atual,
-                :garantia_meses, :fornecedor_ref, 1
+                :garantia_meses, :fornecedor_ref,
+                :ml_preco_min, :ml_preco_medio, :ml_preco_max, :ml_url_referencia, :ml_consultado_em, :margem_lucro_padrao,
+                1
             )
         ");
         $this->bindCatalogoValues($stmt, $data);
@@ -160,6 +164,12 @@ final class CatalogoRepository
                 estoque_atual = :estoque_atual,
                 garantia_meses = :garantia_meses,
                 fornecedor_ref = :fornecedor_ref,
+                ml_preco_min = :ml_preco_min,
+                ml_preco_medio = :ml_preco_medio,
+                ml_preco_max = :ml_preco_max,
+                ml_url_referencia = :ml_url_referencia,
+                ml_consultado_em = :ml_consultado_em,
+                margem_lucro_padrao = :margem_lucro_padrao,
                 ativo = :ativo
             WHERE id = :id
         ");
@@ -212,6 +222,20 @@ final class CatalogoRepository
         $stmt->bindValue(':estoque_atual', max(0, (int)($data['estoque_atual'] ?? 0)), PDO::PARAM_INT);
         $stmt->bindValue(':garantia_meses', max(0, (int)($data['garantia_meses'] ?? 12)), PDO::PARAM_INT);
         $stmt->bindValue(':fornecedor_ref', ($data['fornecedor_ref'] ?? '') !== '' ? substr(trim((string)$data['fornecedor_ref']), 0, 120) : null);
+
+        $mlMin = isset($data['ml_preco_min']) && $data['ml_preco_min'] !== '' && $data['ml_preco_min'] !== null ? number_format(max(0.0, (float)$data['ml_preco_min']), 2, '.', '') : null;
+        $mlMed = isset($data['ml_preco_medio']) && $data['ml_preco_medio'] !== '' && $data['ml_preco_medio'] !== null ? number_format(max(0.0, (float)$data['ml_preco_medio']), 2, '.', '') : null;
+        $mlMax = isset($data['ml_preco_max']) && $data['ml_preco_max'] !== '' && $data['ml_preco_max'] !== null ? number_format(max(0.0, (float)$data['ml_preco_max']), 2, '.', '') : null;
+        $mlUrl = trim((string)($data['ml_url_referencia'] ?? ''));
+        $mlDt = trim((string)($data['ml_consultado_em'] ?? ''));
+        $margemPadrao = isset($data['margem_lucro_padrao']) && $data['margem_lucro_padrao'] !== '' ? max(0.0, min(500.0, (float)$data['margem_lucro_padrao'])) : 30.00;
+
+        $stmt->bindValue(':ml_preco_min', $mlMin);
+        $stmt->bindValue(':ml_preco_medio', $mlMed);
+        $stmt->bindValue(':ml_preco_max', $mlMax);
+        $stmt->bindValue(':ml_url_referencia', $mlUrl !== '' ? substr($mlUrl, 0, 500) : null);
+        $stmt->bindValue(':ml_consultado_em', $mlDt !== '' ? $mlDt : null);
+        $stmt->bindValue(':margem_lucro_padrao', number_format($margemPadrao, 2, '.', ''));
     }
 
     public function toggleActive(int $id): bool

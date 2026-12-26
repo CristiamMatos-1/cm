@@ -17,7 +17,7 @@ final class SchemaMigrator
 
     public static function ensureIfNeeded(): void
     {
-        if (self::$checkedInProcess || !empty($_SESSION['__schema_v6_2_ready'])) {
+        if (self::$checkedInProcess || !empty($_SESSION['__schema_v6_3_ready'])) {
             return;
         }
         self::$checkedInProcess = true;
@@ -26,7 +26,7 @@ final class SchemaMigrator
             $pdo = Database::connection();
             if (self::isAlreadyMigrated($pdo)) {
                 if (session_status() === PHP_SESSION_ACTIVE) {
-                    $_SESSION['__schema_v6_2_ready'] = true;
+                    $_SESSION['__schema_v6_3_ready'] = true;
                 }
                 return;
             }
@@ -34,10 +34,10 @@ final class SchemaMigrator
             self::migrate($pdo);
 
             if (self::isAlreadyMigrated($pdo) && session_status() === PHP_SESSION_ACTIVE) {
-                $_SESSION['__schema_v6_2_ready'] = true;
+                $_SESSION['__schema_v6_3_ready'] = true;
             }
         } catch (Throwable $e) {
-            error_log('[SchemaMigrator] Aviso ao verificar/migrar schema v6.2: ' . $e->getMessage());
+            error_log('[SchemaMigrator] Aviso ao verificar/migrar schema v6.3: ' . $e->getMessage());
         }
     }
 
@@ -51,7 +51,7 @@ final class SchemaMigrator
             'catalogo_itens', 'vendas', 'venda_itens', 'mensagens_automaticas_config', 'ticket_historico',
             'rede_catalogo_itens', 'rede_catalogo_kits_itens', 'rede_projetos_os', 'rede_orcamento_itens',
             'rede_diagnosticos', 'rede_topologia_nos', 'rede_racks', 'rede_rack_equipamentos',
-            'rede_mapeamento_portas', 'rede_diario_fotos',
+            'rede_mapeamento_portas', 'rede_diario_fotos', 'audit_logs',
         ];
 
         $placeholders = implode(',', array_fill(0, count($requiredTables), '?'));
@@ -76,11 +76,18 @@ final class SchemaMigrator
             && self::columnExists($pdo, 'invoices', 'arquivo_xml_url')
             && self::columnExists($pdo, 'budgets', 'pagar_depois')
             && self::columnExists($pdo, 'budgets', 'pago')
+            && self::columnExists($pdo, 'budgets', 'requisitos_escopo')
+            && self::columnExists($pdo, 'budgets', 'criterios_aceite')
             && self::columnExists($pdo, 'avulso_services', 'mp_pagamento_id')
             && self::columnExists($pdo, 'tickets', 'prioridade')
             && self::columnExists($pdo, 'tickets', 'categoria')
             && self::columnExists($pdo, 'tickets', 'solicitante_nome')
             && self::columnExists($pdo, 'tickets', 'os_id')
+            && self::columnExists($pdo, 'tickets', 'requisitos_solicitacao')
+            && self::columnExists($pdo, 'tickets', 'criterios_aceite')
+            && self::columnExists($pdo, 'projetos_software', 'requisitos_partes_interessadas')
+            && self::columnExists($pdo, 'projetos_software', 'criterios_aceite')
+            && self::columnExists($pdo, 'projetos_software', 'deleted_at')
             && self::columnExists($pdo, 'mp_pagamentos', 'baixa_plataforma')
             && self::columnExists($pdo, 'mp_pagamentos', 'juros_isentos')
             && self::columnExists($pdo, 'mp_pagamentos', 'valor_original')
@@ -104,6 +111,8 @@ final class SchemaMigrator
             && self::columnExists($pdo, 'catalogo_itens', 'plataforma')
             && self::columnExists($pdo, 'catalogo_itens', 'ncm')
             && self::columnExists($pdo, 'catalogo_itens', 'preco_custo')
+            && self::columnExists($pdo, 'catalogo_itens', 'ml_preco_medio')
+            && self::columnExists($pdo, 'catalogo_itens', 'ml_consultado_em')
             && self::columnExists($pdo, 'venda_itens', 'ncm');
     }
 
@@ -1272,6 +1281,63 @@ final class SchemaMigrator
         ];
 
         foreach ($v62AdditiveCols as [$tbl, $col, $def]) {
+            if (self::tableExists($pdo, $tbl) && !self::columnExists($pdo, $tbl, $col)) {
+                try {
+                    $pdo->exec("ALTER TABLE `{$tbl}` ADD COLUMN `{$col}` {$def}");
+                    $applied[] = "ADD COLUMN {$tbl}.{$col}";
+                } catch (Throwable $e) {
+                    error_log("[SchemaMigrator] ADD COLUMN {$tbl}.{$col}: " . $e->getMessage());
+                }
+            }
+        }
+
+        // v6.3: Trilha de Auditoria (ISO/IEC 33000 & ISO 9001), Referência de Preços Mercado Livre e Requisitos (ISO/IEC/IEEE 29148 + ISO 12207)
+        if (!self::tableExists($pdo, 'audit_logs')) {
+            $ddlAudit = "
+                CREATE TABLE IF NOT EXISTS `audit_logs` (
+                    `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                    `user_id` INT NULL,
+                    `user_nome` VARCHAR(150) NULL,
+                    `user_perfil` VARCHAR(40) NULL,
+                    `modulo` VARCHAR(80) NOT NULL,
+                    `acao` VARCHAR(80) NOT NULL,
+                    `entidade_tipo` VARCHAR(80) NULL,
+                    `entidade_id` INT NULL,
+                    `resumo` VARCHAR(255) NOT NULL,
+                    `detalhes_json` LONGTEXT NULL,
+                    `ip_address` VARCHAR(45) NULL,
+                    `user_agent` VARCHAR(255) NULL,
+                    `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (`id`),
+                    INDEX `idx_audit_modulo_created` (`modulo`, `created_at`),
+                    INDEX `idx_audit_entidade` (`entidade_tipo`, `entidade_id`),
+                    INDEX `idx_audit_user` (`user_id`, `created_at`)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+            ";
+            if (self::createTableResilient($pdo, 'audit_logs', $ddlAudit)) {
+                $applied[] = 'CREATE TABLE audit_logs';
+            }
+        }
+
+        $v63AdditiveCols = [
+            ['catalogo_itens', 'ml_preco_min', "DECIMAL(10, 2) NULL"],
+            ['catalogo_itens', 'ml_preco_medio', "DECIMAL(10, 2) NULL"],
+            ['catalogo_itens', 'ml_preco_max', "DECIMAL(10, 2) NULL"],
+            ['catalogo_itens', 'ml_url_referencia', "VARCHAR(500) NULL"],
+            ['catalogo_itens', 'ml_consultado_em', "DATETIME NULL"],
+            ['catalogo_itens', 'margem_lucro_padrao', "DECIMAL(5, 2) NOT NULL DEFAULT 30.00"],
+            ['projetos_software', 'requisitos_partes_interessadas', "TEXT NULL"],
+            ['projetos_software', 'requisitos_sistema', "TEXT NULL"],
+            ['projetos_software', 'criterios_aceite', "TEXT NULL"],
+            ['projetos_software', 'deleted_at', "DATETIME NULL"],
+            ['budgets', 'requisitos_escopo', "TEXT NULL"],
+            ['budgets', 'criterios_aceite', "TEXT NULL"],
+            ['budgets', 'ml_referencia_json', "TEXT NULL"],
+            ['tickets', 'requisitos_solicitacao', "TEXT NULL"],
+            ['tickets', 'criterios_aceite', "TEXT NULL"],
+        ];
+
+        foreach ($v63AdditiveCols as [$tbl, $col, $def]) {
             if (self::tableExists($pdo, $tbl) && !self::columnExists($pdo, $tbl, $col)) {
                 try {
                     $pdo->exec("ALTER TABLE `{$tbl}` ADD COLUMN `{$col}` {$def}");

@@ -151,6 +151,22 @@ $currentUserId = (int)($_SESSION['user_id'] ?? 0);
             <textarea id="descricao" name="descricao" rows="5" required placeholder="Descreva sintomas, diagnóstico inicial, contexto e ações solicitadas..." class="<?= $inputClass ?>"></textarea>
         </div>
 
+        <div class="p-4 rounded-xl bg-indigo-50/60 border border-indigo-200 space-y-3">
+            <span class="block text-xs font-bold uppercase text-indigo-900">
+                <i class="fas fa-clipboard-check mr-1"></i> Requisitos da Solicitação &amp; Critérios de Aceite (ISO/IEC/IEEE 29148)
+            </span>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div>
+                    <label for="requisitos_solicitacao" class="block text-xs font-semibold text-gray-700 mb-1">Requisitos do Solicitante / Restrições</label>
+                    <textarea id="requisitos_solicitacao" name="requisitos_solicitacao" rows="2" placeholder="Ex.: Janela de manutenção, impacto permitido, requisitos de segurança..." class="<?= $inputClass ?>"></textarea>
+                </div>
+                <div>
+                    <label for="criterios_aceite" class="block text-xs font-semibold text-gray-700 mb-1">Critérios de Aceite para Encerramento</label>
+                    <textarea id="criterios_aceite" name="criterios_aceite" rows="2" placeholder="Ex.: Serviço validado pelo solicitante sem erros, evidência anexada..." class="<?= $inputClass ?>"></textarea>
+                </div>
+            </div>
+        </div>
+
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
             <div>
                 <label for="midia" class="block text-xs font-semibold text-gray-700 mb-1">Anexar Evidência (Foto ou Vídeo opcional)</label>
